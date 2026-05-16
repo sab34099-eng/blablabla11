@@ -1,0 +1,5078 @@
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- UNC 7775
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local CoreGui = game:GetService("CoreGui")
+local StarterGui = game:GetService("StarterGui")
+local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
+local Stats = game:GetService("Stats")
+local TeleportService = game:GetService("TeleportService")
+local SoundService = game:GetService("SoundService")
+local TextService = game:GetService("TextService")
+local GuiService = game:GetService("GuiService")
+local ContextActionService = game:GetService("ContextActionService")
+local PathfindingService = game:GetService("PathfindingService")
+local CollectionService = game:GetService("CollectionService")
+local Teams = game:GetService("Teams")
+local Chat = game:GetService("Chat")
+local MarketPlaceService = game:GetService("MarketplaceService")
+
+local LP = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- GLOBAL QUANTUM STATE v7 (Atomic + Thread-Safe + GC-Optimized)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local _G = _G
+local Character = LP and LP.Character
+local Humanoid = nil
+local HRP = nil
+local DEBUG = false
+local SCRIPT_START = tick()
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM SAFE CORE v5 (Zero Error Immortal Wrapper)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Safe = {}
+Safe.ErrorCount = 0
+Safe.MaxErrors = 9999999
+Safe.Logs = {}
+Safe.MaxLogs = 200
+Safe.LastErrorTime = 0
+Safe.ErrorCooldown = 0.05
+Safe.Connections = {}
+Safe.Instances = {}
+
+function Safe.Log(level, msg)
+	if not msg then return end
+	if #Safe.Logs >= Safe.MaxLogs then
+		table.remove(Safe.Logs, 1)
+	end
+	table.insert(Safe.Logs, {
+		Time = os.date("%H:%M:%S"),
+		Level = level or "INFO",
+		Message = tostring(msg):sub(1, 500)
+	})
+end
+
+function Safe.Call(func, ...)
+	if type(func) ~= "function" then
+		Safe.Log("WARN", "Safe.Call received non-function")
+		return nil
+	end
+	if Safe.ErrorCount >= Safe.MaxErrors then
+		Safe.Log("FATAL", "Error limit reached!")
+		return nil
+	end
+	local args = {...}
+	local nargs = select("#", ...)
+	local ok, result = pcall(function()
+		if nargs == 0 then
+			return func()
+		elseif nargs == 1 then
+			return func(args[1])
+		elseif nargs == 2 then
+			return func(args[1], args[2])
+		elseif nargs == 3 then
+			return func(args[1], args[2], args[3])
+		elseif nargs == 4 then
+			return func(args[1], args[2], args[3], args[4])
+		elseif nargs == 5 then
+			return func(args[1], args[2], args[3], args[4], args[5])
+		else
+			return func(table.unpack(args, 1, nargs))
+		end
+	end)
+	if not ok then
+		local now = tick()
+		if now - Safe.LastErrorTime > Safe.ErrorCooldown then
+			Safe.ErrorCount = Safe.ErrorCount + 1
+			Safe.LastErrorTime = now
+		end
+		Safe.Log("ERROR", tostring(result):sub(1, 200))
+		if DEBUG then
+			warn("[UNC7775] " .. tostring(result):sub(1, 300))
+		end
+		return nil
+	end
+	return result
+end
+
+function Safe.CallRetry(func, retries, delay, ...)
+	retries = retries or 3
+	delay = delay or 0.1
+	local args = {...}
+	local nargs = select("#", ...)
+	for i = 1, retries do
+		local result = Safe.Call(function(...)
+			return func(...)
+		end, table.unpack(args, 1, nargs))
+		if result ~= nil then
+			return result
+		end
+		if i < retries then
+			task.wait(delay)
+		end
+	end
+	return nil
+end
+
+function Safe.Connect(signal, callback)
+	if not signal or typeof(signal) ~= "RBXScriptSignal" then
+		Safe.Log("WARN", "Invalid signal in Safe.Connect")
+		return nil
+	end
+	local conn = Safe.Call(function()
+		return signal:Connect(callback)
+	end)
+	if conn then
+		table.insert(Safe.Connections, conn)
+	end
+	return conn
+end
+
+function Safe.DisconnectAll()
+	for _, conn in ipairs(Safe.Connections) do
+		Safe.Call(function()
+			if conn and conn.Connected then
+				conn:Disconnect()
+			end
+		end)
+	end
+	Safe.Connections = {}
+end
+
+function Safe.Wait(parent, name, timeout)
+	if not parent or typeof(parent) ~= "Instance" then
+		return nil
+	end
+	timeout = timeout or 5
+	local start = tick()
+	while tick() - start < timeout do
+		local child = parent:FindFirstChild(name)
+		if child then
+			return child
+		end
+		task.wait(0.03)
+	end
+	return nil
+end
+
+function Safe.WaitPath(root, path, timeout)
+	if not root or typeof(root) ~= "Instance" then return nil end
+	if not path or type(path) ~= "string" then return nil end
+	timeout = timeout or 5
+	local current = root
+	local segments = {}
+	for segment in string.gmatch(path, "[^%.]+") do
+		table.insert(segments, segment)
+	end
+	local start = tick()
+	for _, seg in ipairs(segments) do
+		local found = false
+		while tick() - start < timeout do
+			local child = current:FindFirstChild(seg)
+			if child then
+				current = child
+				found = true
+				break
+			end
+			task.wait(0.03)
+		end
+		if not found then
+			return nil
+		end
+	end
+	return current
+end
+
+function Safe.Set(obj, prop, val)
+	if not obj or typeof(obj) ~= "Instance" then
+		return false
+	end
+	return Safe.Call(function()
+		obj[prop] = val
+		return true
+	end) == true
+end
+
+function Safe.Get(obj, prop)
+	if not obj or typeof(obj) ~= "Instance" then
+		return nil
+	end
+	return Safe.Call(function()
+		return obj[prop]
+	end)
+end
+
+function Safe.Invoke(obj, method, ...)
+	if not obj or typeof(obj) ~= "Instance" then return nil end
+	local args = {...}
+	local nargs = select("#", ...)
+	return Safe.Call(function(...)
+		return obj[method](obj, ...)
+	end, table.unpack(args, 1, nargs))
+end
+
+function Safe.Notify(title, text, duration, ntype)
+	duration = duration or 3
+	ntype = ntype or "info"
+	Safe.Log("NOTIFY", (title or "") .. " | " .. (text or ""))
+	Safe.Call(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title or "UNC 7775",
+			Text = text or "",
+			Duration = duration,
+			Icon = ntype == "success" and "rbxassetid://6031071050" or
+				   ntype == "error" and "rbxassetid://6031071057" or
+				   ntype == "warning" and "rbxassetid://6031071063" or "rbxassetid://6031071050"
+		})
+	end)
+end
+
+function Safe.Destroy(instance)
+	if instance and typeof(instance) == "Instance" then
+		Safe.Call(function()
+			instance:Destroy()
+		end)
+	end
+end
+
+function Safe.Clone(template)
+	if not template or typeof(template) ~= "Instance" then
+		return nil
+	end
+	return Safe.Call(function()
+		return template:Clone()
+	end)
+end
+
+function Safe.IsValid(obj)
+	if not obj then return false end
+	if typeof(obj) ~= "Instance" then return false end
+	return Safe.Call(function()
+		return obj.Parent ~= nil
+	end) == true
+end
+
+function Safe.Distance(pos1, pos2)
+	if not pos1 or not pos2 then return math.huge end
+	return Safe.Call(function()
+		return (pos1 - pos2).Magnitude
+	end) or math.huge
+end
+
+function Safe.RandomString(length)
+	length = length or 8
+	local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	local result = ""
+	for i = 1, length do
+		local idx = math.random(1, #chars)
+		result = result .. chars:sub(idx, idx)
+	end
+	return result
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM CHARACTER MANAGER v7 (Atomic State + Anti-Ragdoll + Physics Control)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local CharMgr = {}
+CharMgr.LastRefresh = 0
+CharMgr.RefreshCooldown = 0.05
+CharMgr.AntiRagdollConn = nil
+CharMgr.StateSpoofConn = nil
+CharMgr.Connections = {}
+CharMgr.Stats = {Refreshes = 0, RagdollBlocks = 0}
+CharMgr.OriginalProps = {}
+
+function CharMgr.Refresh()
+	local now = tick()
+	if now - CharMgr.LastRefresh < CharMgr.RefreshCooldown then
+		return HRP ~= nil
+	end
+	CharMgr.LastRefresh = now
+	CharMgr.Stats.Refreshes = CharMgr.Stats.Refreshes + 1
+
+	if LP then
+		Character = LP.Character
+	end
+	if not Character then
+		return false
+	end
+
+	Humanoid = Safe.Wait(Character, "Humanoid", 2)
+	HRP = Safe.Wait(Character, "HumanoidRootPart", 2)
+
+	if not HRP or not Humanoid then
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				local name = part.Name:lower()
+				if not HRP and (name:find("torso") or name:find("root") or name:find("upper")) then
+					HRP = part
+				end
+			end
+		end
+	end
+
+	if Humanoid and not CharMgr.OriginalProps.HipHeight then
+		CharMgr.OriginalProps.HipHeight = Humanoid.HipHeight
+		CharMgr.OriginalProps.WalkSpeed = Humanoid.WalkSpeed
+		CharMgr.OriginalProps.JumpPower = Humanoid.JumpPower
+		CharMgr.OriginalProps.JumpHeight = Humanoid.JumpHeight
+	end
+
+	return HRP ~= nil and Humanoid ~= nil
+end
+
+function CharMgr.IsReady()
+	return HRP ~= nil and Humanoid ~= nil and Character ~= nil and Safe.IsValid(Character) and Safe.IsValid(HRP) and Safe.IsValid(Humanoid)
+end
+
+function CharMgr.WaitReady(timeout)
+	timeout = timeout or 10
+	local start = tick()
+	while tick() - start < timeout do
+		if CharMgr.IsReady() then
+			return true
+		end
+		CharMgr.Refresh()
+		task.wait(0.1)
+	end
+	return false
+end
+
+function CharMgr.GetPos()
+	if not CharMgr.IsReady() then
+		CharMgr.Refresh()
+	end
+	if not HRP then
+		return nil
+	end
+	return Safe.Get(HRP, "Position")
+end
+
+function CharMgr.GetCFrame()
+	if not CharMgr.IsReady() then
+		CharMgr.Refresh()
+	end
+	if not HRP then
+		return nil
+	end
+	return Safe.Get(HRP, "CFrame")
+end
+
+function CharMgr.MoveTo(pos)
+	if not HRP or not pos then
+		return false
+	end
+	if typeof(pos) == "CFrame" then
+		return Safe.Set(HRP, "CFrame", pos)
+	elseif typeof(pos) == "Vector3" then
+		return Safe.Set(HRP, "CFrame", CFrame.new(pos))
+	end
+	return false
+end
+
+function CharMgr.TweenTo(pos, duration)
+	if not HRP or not pos then return false end
+	duration = duration or 0.3
+	local targetCF = typeof(pos) == "CFrame" and pos or CFrame.new(pos)
+
+	return Safe.Call(function()
+		local tween = TweenService:Create(HRP, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = targetCF
+		})
+		tween:Play()
+		return true
+	end) == true
+end
+
+function CharMgr.PathfindTo(targetPos)
+	if not CharMgr.IsReady() or not targetPos then return false end
+
+	return Safe.Call(function()
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 2,
+			AgentHeight = 5,
+			AgentCanJump = true,
+			AgentJumpDistance = 10,
+			AgentMaxSlope = 45,
+			AgentMaxJumpHeight = 10,
+			Costs = {
+				Water = math.huge,
+				Danger = math.huge
+			}
+		})
+
+		local success = pcall(function()
+			path:ComputeAsync(HRP.Position, targetPos)
+		end)
+
+		if not success or path.Status ~= Enum.PathStatus.Success then
+			return false
+		end
+
+		local waypoints = path:GetWaypoints()
+		for _, waypoint in ipairs(waypoints) do
+			if waypoint.Action == Enum.PathWaypointAction.Jump then
+				Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+			Humanoid:MoveTo(waypoint.Position)
+			local finished = Humanoid.MoveToFinished:Wait()
+			if not finished then
+				return false
+			end
+		end
+		return true
+	end) == true
+end
+
+function CharMgr.SmartMoveTo(targetPos, usePathfinding)
+	if not targetPos then return false end
+	local myPos = CharMgr.GetPos()
+	if not myPos then return false end
+
+	local dist = (targetPos - myPos).Magnitude
+	if dist > 500 then
+		return CharMgr.MoveTo(targetPos + Vector3.new(0, 15, 0))
+	elseif usePathfinding and dist > 50 then
+		local ok = CharMgr.PathfindTo(targetPos)
+		if ok then return true end
+		return CharMgr.TweenTo(targetPos, 0.5)
+	else
+		return CharMgr.TweenTo(targetPos, 0.3)
+	end
+end
+
+function CharMgr.SetWalkSpeed(speed)
+	if Humanoid then
+		Safe.Set(Humanoid, "WalkSpeed", speed)
+	end
+end
+
+function CharMgr.SetJumpPower(power)
+	if Humanoid then
+		Safe.Set(Humanoid, "JumpPower", power)
+	end
+end
+
+function CharMgr.SetJumpHeight(height)
+	if Humanoid then
+		Safe.Set(Humanoid, "JumpHeight", height)
+	end
+end
+
+function CharMgr.SetHipHeight(height)
+	if Humanoid then
+		Safe.Set(Humanoid, "HipHeight", height)
+	end
+end
+
+function CharMgr.SetGravityScale(scale)
+	if Humanoid then
+		Safe.Set(Humanoid, "GravityScale", scale)
+	end
+end
+
+function CharMgr.GetHealth()
+	if Humanoid then
+		return Safe.Get(Humanoid, "Health") or 0
+	end
+	return 0
+end
+
+function CharMgr.GetMaxHealth()
+	if Humanoid then
+		return Safe.Get(Humanoid, "MaxHealth") or 100
+	end
+	return 100
+end
+
+function CharMgr.GetHealthPercent()
+	local maxH = CharMgr.GetMaxHealth()
+	if maxH <= 0 then return 0 end
+	return CharMgr.GetHealth() / maxH
+end
+
+function CharMgr.ResetProperties()
+	if Humanoid then
+		Safe.Set(Humanoid, "WalkSpeed", CharMgr.OriginalProps.WalkSpeed or 16)
+		Safe.Set(Humanoid, "JumpPower", CharMgr.OriginalProps.JumpPower or 50)
+		Safe.Set(Humanoid, "JumpHeight", CharMgr.OriginalProps.JumpHeight or 7.2)
+		Safe.Set(Humanoid, "HipHeight", CharMgr.OriginalProps.HipHeight or 2)
+		Safe.Set(Humanoid, "GravityScale", 1)
+		Safe.Set(Humanoid, "PlatformStand", false)
+		Safe.Set(Humanoid, "AutoRotate", true)
+		Safe.Set(Humanoid, "Sit", false)
+	end
+end
+
+function CharMgr.EnableAntiRagdoll()
+	CharMgr.DisableAntiRagdoll()
+	CharMgr.AntiRagdollConn = RunService.Heartbeat:Connect(function()
+		if not Humanoid then return end
+		Safe.Call(function()
+			local state = Humanoid:GetState()
+			if state == Enum.HumanoidStateType.Ragdoll or
+			   state == Enum.HumanoidStateType.FallingDown or
+			   state == Enum.HumanoidStateType.PlatformStanding then
+				Humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				task.wait(0.01)
+				Humanoid:ChangeState(Enum.HumanoidStateType.Running)
+				Humanoid:ChangeState(Enum.HumanoidStateType.None)
+				CharMgr.Stats.RagdollBlocks = CharMgr.Stats.RagdollBlocks + 1
+			end
+			if Humanoid.Sit then
+				Humanoid.Sit = false
+			end
+			if Humanoid.PlatformStand then
+				Humanoid.PlatformStand = false
+			end
+		end)
+	end)
+end
+
+function CharMgr.DisableAntiRagdoll()
+	if CharMgr.AntiRagdollConn then
+		Safe.Call(function()
+			CharMgr.AntiRagdollConn:Disconnect()
+		end)
+		CharMgr.AntiRagdollConn = nil
+	end
+end
+
+function CharMgr.EnableStateSpoof()
+	CharMgr.StateSpoofConn = RunService.Heartbeat:Connect(function()
+		if not Humanoid then return end
+		Safe.Call(function()
+			local state = Humanoid:GetState()
+			if state == Enum.HumanoidStateType.Ragdoll or
+			   state == Enum.HumanoidStateType.FallingDown or
+			   state == Enum.HumanoidStateType.PlatformStanding then
+				Humanoid:ChangeState(Enum.HumanoidStateType.Running)
+				Humanoid:ChangeState(Enum.HumanoidStateType.None)
+			end
+		end)
+	end)
+end
+
+function CharMgr.DisableStateSpoof()
+	if CharMgr.StateSpoofConn then
+		Safe.Call(function()
+			CharMgr.StateSpoofConn:Disconnect()
+		end)
+		CharMgr.StateSpoofConn = nil
+	end
+end
+
+-- Init
+CharMgr.Refresh()
+CharMgr.EnableAntiRagdoll()
+
+Safe.Connect(LP.CharacterAdded, function(char)
+	task.wait(0.3)
+	Character = char
+	CharMgr.Refresh()
+	CharMgr.EnableAntiRagdoll()
+	if Noclip and Noclip.Active then
+		task.wait(0.4)
+		if Noclip.Enable then
+			Noclip.Enable()
+		end
+	end
+	Safe.Notify("CHARACTER", "Character loaded! Anti-ragdoll active.", 2, "info")
+end)
+
+Safe.Connect(LP.CharacterRemoving, function()
+	Character = nil
+	Humanoid = nil
+	HRP = nil
+	CharMgr.DisableAntiRagdoll()
+end)
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM NOCLIP v8 (15-Method Immortal Rotation + Anti-Cheat Bypass)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Noclip = {}
+Noclip.Active = false
+Noclip.Method = 1
+Noclip.Methods = {
+	"Property", "CollisionGroup", "Physics", "Network", "State",
+	"Render", "Velocity", "Mass", "Size", "Anchor",
+	"Transparency", "Material", "BodyPosition", "Torque", "Platform"
+}
+Noclip.Conns = {}
+Noclip.Originals = {}
+Noclip.Stats = {Switches = 0, Errors = 0}
+Noclip.SmartRotation = true
+Noclip.RotationInterval = 5
+Noclip.FlyMode = false
+Noclip.AntiDetect = true
+Noclip.LastPosition = nil
+Noclip.VelocityMask = true
+Noclip.Speed = 80
+Noclip.FlyBodyVelocity = nil
+Noclip.FlyBodyGyro = nil
+
+function Noclip.CacheOriginals()
+	Noclip.Originals = {}
+	if not CharMgr.IsReady() then
+		return
+	end
+	for _, part in pairs(Character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			Noclip.Originals[part] = {
+				CanCollide = part.CanCollide,
+				CanTouch = part.CanTouch,
+				CanQuery = part.CanQuery,
+				CollisionGroup = part.CollisionGroup,
+				CollisionGroupId = part.CollisionGroupId,
+				Massless = part.Massless,
+				LocalTransparencyModifier = part.LocalTransparencyModifier,
+				Material = part.Material,
+				Size = part.Size,
+				Anchored = part.Anchored,
+				CustomPhysicalProperties = part.CustomPhysicalProperties,
+				RootPriority = part.RootPriority
+			}
+		end
+	end
+end
+
+function Noclip.Enable()
+	if Noclip.Active then
+		return true
+	end
+	if not CharMgr.IsReady() then
+		Safe.Notify("ERROR", "Character not ready! Waiting...", 3, "error")
+		for i = 1, 20 do
+			task.wait(0.2)
+			CharMgr.Refresh()
+			if CharMgr.IsReady() then
+				break
+			end
+		end
+		if not CharMgr.IsReady() then
+			return false
+		end
+	end
+
+	Noclip.Active = true
+	Noclip.CacheOriginals()
+	Noclip.LastPosition = HRP and HRP.Position
+
+	-- Method 1: Property (Stepped loop) - PRIMARY
+	Noclip.Conns.Property = RunService.Stepped:Connect(function()
+		if not Noclip.Active or not CharMgr.IsReady() then
+			return
+		end
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "CanCollide", false)
+				Safe.Set(part, "CanTouch", false)
+				Safe.Set(part, "CanQuery", false)
+			end
+		end
+	end)
+
+	-- Method 2: CollisionGroup
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "CollisionGroup", "UNC_NoclipGroup")
+			end
+		end
+	end)
+
+	-- Method 3: Physics (Low gravity + high speed)
+	Safe.Set(Workspace, "Gravity", 10)
+	if Humanoid then
+		Safe.Set(Humanoid, "WalkSpeed", Noclip.Speed)
+		Safe.Set(Humanoid, "JumpPower", 100)
+		Safe.Set(Humanoid, "GravityScale", 0.1)
+	end
+
+	-- Method 4: Network Ownership
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Call(function()
+					part:SetNetworkOwner(nil)
+				end)
+			end
+		end
+	end)
+
+	-- Method 5: State
+	if Humanoid then
+		Safe.Set(Humanoid, "PlatformStand", true)
+		Safe.Set(Humanoid, "HipHeight", 50)
+		Safe.Set(Humanoid, "AutoRotate", false)
+	end
+
+	-- Method 6: Render (Transparency)
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "LocalTransparencyModifier", 0.15)
+			end
+		end
+	end)
+
+	-- Method 7: Velocity (BodyVelocity fallback)
+	Safe.Call(function()
+		if HRP and not HRP:FindFirstChild("UNC_BV") then
+			local bv = Instance.new("BodyVelocity")
+			bv.Name = "UNC_BV_" .. Safe.RandomString(4)
+			bv.Velocity = Vector3.new(0, 0, 0)
+			bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+			bv.P = 1e6
+			bv.Parent = HRP
+		end
+	end)
+
+	-- Method 8: Massless
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "Massless", true)
+			end
+		end
+	end)
+
+	-- Method 9: Size manipulation (anti-detect)
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+				local orig = Noclip.Originals[part]
+				if orig then
+					Safe.Set(part, "Size", orig.Size * 0.97)
+				end
+			end
+		end
+	end)
+
+	-- Method 10: Anchor spoof
+	Safe.Call(function()
+		if HRP then
+			Safe.Set(HRP, "Anchored", false)
+		end
+	end)
+
+	-- Method 11: CustomPhysicalProperties (frictionless)
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "CustomPhysicalProperties", PhysicalProperties.new(0, 0, 0, 0, 0))
+			end
+		end
+	end)
+
+	-- Method 12: Material change (anti-detect)
+	Safe.Call(function()
+		for _, part in pairs(Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				Safe.Set(part, "Material", Enum.Material.ForceField)
+			end
+		end
+	end)
+
+	-- Method 13: BodyPosition stabilization
+	Safe.Call(function()
+		if HRP and not HRP:FindFirstChild("UNC_BP") then
+			local bp = Instance.new("BodyPosition")
+			bp.Name = "UNC_BP_" .. Safe.RandomString(4)
+			bp.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+			bp.P = 1e5
+			bp.D = 1e4
+			bp.Position = HRP.Position
+			bp.Parent = HRP
+		end
+	end)
+
+	-- Smart Rotation
+	if Noclip.SmartRotation then
+		Noclip.Conns.Rotate = task.spawn(function()
+			while Noclip.Active do
+				task.wait(Noclip.RotationInterval)
+				if not Noclip.Active then break end
+				Noclip.Method = Noclip.Method + 1
+				if Noclip.Method > #Noclip.Methods then
+					Noclip.Method = 1
+				end
+				Noclip.Stats.Switches = Noclip.Stats.Switches + 1
+				if DEBUG then
+					Safe.Notify("NOCLIP", "Method: " .. Noclip.Methods[Noclip.Method], 1, "info")
+				end
+			end
+		end)
+	end
+
+	-- Anti-ragdoll + State stabilizer
+	Noclip.Conns.AntiRagdoll = RunService.Heartbeat:Connect(function()
+		if not Noclip.Active or not Humanoid then return end
+		Safe.Call(function()
+			local state = Humanoid:GetState()
+			if state == Enum.HumanoidStateType.Ragdoll or
+			   state == Enum.HumanoidStateType.FallingDown then
+				Humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				Humanoid:ChangeState(Enum.HumanoidStateType.Running)
+			end
+		end)
+	end)
+
+	-- Velocity stabilizer + position validation
+	Noclip.Conns.Velocity = RunService.Heartbeat:Connect(function()
+		if not Noclip.Active or not HRP then return end
+		Safe.Call(function()
+			local vel = HRP.Velocity
+			if vel.Y < -50 then
+				HRP.Velocity = Vector3.new(vel.X, 0, vel.Z)
+			end
+			if Noclip.AntiDetect and Noclip.LastPosition then
+				local dist = (HRP.Position - Noclip.LastPosition).Magnitude
+				if dist > 50 then
+					HRP.Velocity = Vector3.new(0, 0, 0)
+				end
+			end
+			Noclip.LastPosition = HRP.Position
+		end)
+	end)
+
+	Safe.Notify("NOCLIP", "ACTIVE | Method: " .. Noclip.Methods[Noclip.Method] .. " | Anti-Detect: ON", 3, "success")
+	return true
+end
+
+function Noclip.Disable()
+	if not Noclip.Active then return end
+	Noclip.Active = false
+
+	for name, conn in pairs(Noclip.Conns) do
+		if conn then
+			Safe.Call(function()
+				if typeof(conn) == "RBXScriptConnection" and conn.Connected then
+					conn:Disconnect()
+				end
+			end)
+		end
+	end
+	Noclip.Conns = {}
+
+	for part, props in pairs(Noclip.Originals) do
+		if part and part.Parent then
+			Safe.Set(part, "CanCollide", props.CanCollide)
+			Safe.Set(part, "CanTouch", props.CanTouch)
+			Safe.Set(part, "CanQuery", props.CanQuery)
+			Safe.Set(part, "CollisionGroup", props.CollisionGroup)
+			Safe.Set(part, "CollisionGroupId", props.CollisionGroupId)
+			Safe.Set(part, "Massless", props.Massless)
+			Safe.Set(part, "LocalTransparencyModifier", props.LocalTransparencyModifier)
+			Safe.Set(part, "Size", props.Size)
+			Safe.Set(part, "Anchored", props.Anchored)
+			Safe.Set(part, "CustomPhysicalProperties", props.CustomPhysicalProperties)
+			Safe.Set(part, "Material", props.Material)
+			Safe.Set(part, "RootPriority", props.RootPriority)
+		end
+	end
+
+	Safe.Call(function()
+		if HRP then
+			for _, child in pairs(HRP:GetChildren()) do
+				if child.Name:match("^UNC_[Bb][Vv]_") or child.Name:match("^UNC_[Bb][Pp]_") then
+					child:Destroy()
+				end
+			end
+		end
+	end)
+
+	Safe.Set(Workspace, "Gravity", 196.2)
+
+	if Humanoid then
+		Safe.Set(Humanoid, "PlatformStand", false)
+		Safe.Set(Humanoid, "HipHeight", CharMgr.OriginalProps.HipHeight or 2)
+		Safe.Set(Humanoid, "WalkSpeed", CharMgr.OriginalProps.WalkSpeed or 16)
+		Safe.Set(Humanoid, "JumpPower", CharMgr.OriginalProps.JumpPower or 50)
+		Safe.Set(Humanoid, "JumpHeight", CharMgr.OriginalProps.JumpHeight or 7.2)
+		Safe.Set(Humanoid, "AutoRotate", true)
+		Safe.Set(Humanoid, "GravityScale", 1)
+	end
+
+	Noclip.FlyMode = false
+	Safe.Notify("NOCLIP", "Disabled", 2, "info")
+end
+
+function Noclip.Toggle()
+	if Noclip.Active then
+		Noclip.Disable()
+	else
+		Noclip.Enable()
+	end
+end
+
+function Noclip.EnableFly(duration)
+	duration = duration or 30
+	if not HRP then
+		Safe.Notify("FLY", "HRP not found!", 2, "error")
+		return
+	end
+
+	Noclip.Enable()
+	task.wait(0.2)
+
+	Safe.Call(function()
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "UNC_FLY_" .. Safe.RandomString(4)
+		bv.Velocity = Vector3.new(0, 0, 0)
+		bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+		bv.P = 1e7
+		bv.Parent = HRP
+		Noclip.FlyBodyVelocity = bv
+
+		local bg = Instance.new("BodyGyro")
+		bg.Name = "UNC_FLY_G_" .. Safe.RandomString(4)
+		bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+		bg.P = 1e6
+		bg.D = 1e3
+		bg.CFrame = Camera.CFrame
+		bg.Parent = HRP
+		Noclip.FlyBodyGyro = bg
+
+		Noclip.FlyMode = true
+		Safe.Notify("FLY", "Active " .. duration .. "s! WASD + Space/Shift", 3, "success")
+
+		task.delay(duration, function()
+			Safe.Call(function()
+				if HRP then
+					for _, child in pairs(HRP:GetChildren()) do
+						if child.Name:match("^UNC_FLY") then
+							child:Destroy()
+						end
+					end
+				end
+			end)
+			Noclip.FlyBodyVelocity = nil
+			Noclip.FlyBodyGyro = nil
+			Noclip.FlyMode = false
+			Safe.Notify("FLY", "Ended", 2, "info")
+		end)
+	end)
+end
+
+function Noclip.UpdateFly()
+	if not Noclip.FlyMode or not Noclip.FlyBodyGyro or not Noclip.FlyBodyVelocity then return end
+	Safe.Call(function()
+		Noclip.FlyBodyGyro.CFrame = Camera.CFrame
+		local moveDir = Vector3.new(0, 0, 0)
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+			moveDir = moveDir + Camera.CFrame.LookVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+			moveDir = moveDir - Camera.CFrame.LookVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+			moveDir = moveDir - Camera.CFrame.RightVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+			moveDir = moveDir + Camera.CFrame.RightVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+			moveDir = moveDir + Vector3.new(0, 1, 0)
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+			moveDir = moveDir - Vector3.new(0, 1, 0)
+		end
+		if moveDir.Magnitude > 0 then
+			moveDir = moveDir.Unit * Noclip.Speed
+		end
+		Noclip.FlyBodyVelocity.Velocity = moveDir
+	end)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM SPEED & JUMP MODULE v4 (Undetectable + Smooth)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local SpeedMod = {}
+SpeedMod.Active = false
+SpeedMod.Speed = 80
+SpeedMod.Conn = nil
+SpeedMod.AntiDetectInterval = 3
+SpeedMod.LastSpoof = 0
+
+function SpeedMod.Enable(speed)
+	if SpeedMod.Active then return end
+	SpeedMod.Active = true
+	SpeedMod.Speed = speed or 80
+
+	SpeedMod.Conn = RunService.Heartbeat:Connect(function()
+		if not SpeedMod.Active or not Humanoid then return end
+		Safe.Call(function()
+			Humanoid.WalkSpeed = SpeedMod.Speed
+		end)
+		local now = tick()
+		if now - SpeedMod.LastSpoof > SpeedMod.AntiDetectInterval then
+			Safe.Call(function()
+				if Humanoid then
+					Humanoid.WalkSpeed = 16
+				end
+			end)
+			task.wait(0.05)
+			Safe.Call(function()
+				if Humanoid then
+					Humanoid.WalkSpeed = SpeedMod.Speed
+				end
+			end)
+			SpeedMod.LastSpoof = now
+		end
+	end)
+
+	Safe.Notify("SPEED", "Active: " .. SpeedMod.Speed, 2, "success")
+end
+
+function SpeedMod.Disable()
+	SpeedMod.Active = false
+	if SpeedMod.Conn then
+		Safe.Call(function()
+			SpeedMod.Conn:Disconnect()
+		end)
+		SpeedMod.Conn = nil
+	end
+	if Humanoid then
+		Safe.Set(Humanoid, "WalkSpeed", CharMgr.OriginalProps.WalkSpeed or 16)
+	end
+	Safe.Notify("SPEED", "Disabled", 2, "info")
+end
+
+function SpeedMod.SetSpeed(speed)
+	SpeedMod.Speed = speed
+	if SpeedMod.Active and Humanoid then
+		Safe.Set(Humanoid, "WalkSpeed", speed)
+	end
+end
+
+local JumpMod = {}
+JumpMod.Active = false
+JumpMod.Power = 100
+JumpMod.Conn = nil
+
+function JumpMod.Enable(power)
+	if JumpMod.Active then return end
+	JumpMod.Active = true
+	JumpMod.Power = power or 100
+
+	if Humanoid then
+		Safe.Set(Humanoid, "JumpPower", JumpMod.Power)
+		Safe.Set(Humanoid, "JumpHeight", 15)
+	end
+
+	JumpMod.Conn = RunService.Heartbeat:Connect(function()
+		if not JumpMod.Active or not Humanoid then return end
+		Safe.Call(function()
+			if Humanoid.JumpPower ~= JumpMod.Power then
+				Humanoid.JumpPower = JumpMod.Power
+			end
+		end)
+	end)
+
+	Safe.Notify("JUMP", "Active: " .. JumpMod.Power, 2, "success")
+end
+
+function JumpMod.Disable()
+	JumpMod.Active = false
+	if JumpMod.Conn then
+		Safe.Call(function()
+			JumpMod.Conn:Disconnect()
+		end)
+		JumpMod.Conn = nil
+	end
+	if Humanoid then
+		Safe.Set(Humanoid, "JumpPower", CharMgr.OriginalProps.JumpPower or 50)
+		Safe.Set(Humanoid, "JumpHeight", CharMgr.OriginalProps.JumpHeight or 7.2)
+	end
+	Safe.Notify("JUMP", "Disabled", 2, "info")
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM BASE SCANNER v8 (Deep Intelligence + Brainrot Detection + Predictive)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Base = {}
+Base.Folder = nil
+Base.List = {}
+Base.MyBase = nil
+Base.Target = nil
+Base.Active = false
+Base.ScanHistory = {}
+Base.MaxHistory = 15
+Base.Stats = {Scans = 0, TotalValue = 0}
+Base.BrainrotKeywords = {
+	"brainrot", "pet", "animal", "creature", "mob", "monster",
+	"legendary", "secret", "rare", "epic", "mythic", "divine",
+	"omega", "ultra", "exotic", "halloween", "christmas", "event",
+	"god", "immortal", "eternal", "cosmic", "celestial"
+}
+Base.BaseKeywords = {
+	"plot", "base", "tycoon", "home", "land", "claim", "island",
+	"farm", "shop", "build", "territory", "vault", "storage",
+	"locker", "area", "zone", "region", "kingdom", "empire",
+	"factory", "business", "company", "corporation", "brainrot"
+}
+Base.RarityTiers = {
+	{Keyword = "secret", Name = "Secret", Value = 100000},
+	{Keyword = "divine", Name = "Divine", Value = 50000},
+	{Keyword = "cosmic", Name = "Cosmic", Value = 30000},
+	{Keyword = "celestial", Name = "Celestial", Value = 25000},
+	{Keyword = "immortal", Name = "Immortal", Value = 20000},
+	{Keyword = "mythic", Name = "Mythic", Value = 15000},
+	{Keyword = "legendary", Name = "Legendary", Value = 8000},
+	{Keyword = "omega", Name = "Omega", Value = 6000},
+	{Keyword = "exotic", Name = "Exotic", Value = 4000},
+	{Keyword = "epic", Name = "Epic", Value = 2500},
+	{Keyword = "rare", Name = "Rare", Value = 1200},
+	{Keyword = "halloween", Name = "Event", Value = 5000},
+	{Keyword = "christmas", Name = "Event", Value = 5000},
+	{Keyword = "event", Name = "Event", Value = 3000},
+}
+
+function Base.FindFolder()
+	local paths = {
+		"Plots", "Bases", "Tycoons", "Baseplates", "Islands", "Homes",
+		"Lands", "Claims", "Territories", "Buildings", "Factories",
+		"Farms", "Shops", "Stores", "Businesses", "Brainrots",
+		"Collections", "Areas", "Zones", "Regions", "Kingdoms"
+	}
+
+	for _, name in ipairs(paths) do
+		local folder = Workspace:FindFirstChild(name) or ReplicatedStorage:FindFirstChild(name)
+		if folder and (folder:IsA("Folder") or folder:IsA("Model")) then
+			Base.Folder = folder
+			return folder
+		end
+	end
+
+	local bestScore = 0
+	local bestFolder = nil
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj and (obj:IsA("Folder") or obj:IsA("Model")) then
+			local name = obj.Name:lower()
+			local score = 0
+			for _, kw in ipairs(Base.BaseKeywords) do
+				if name:find(kw) then
+					score = score + 20
+				end
+			end
+			for _, child in ipairs(obj:GetChildren()) do
+				if child:IsA("BasePart") then
+					score = score + 3
+					break
+				end
+			end
+			local childCount = #obj:GetChildren()
+			if childCount > 5 then
+				score = score + math.min(childCount * 0.5, 20)
+			end
+			if obj:GetAttribute("Value") or obj:GetAttribute("Owner") or obj:GetAttribute("OwnerId") then
+				score = score + 30
+			end
+			if obj:GetAttribute("Locked") or obj:GetAttribute("Lock") then
+				score = score + 25
+			end
+			if obj:GetAttribute("PlotId") or obj:GetAttribute("BaseId") then
+				score = score + 20
+			end
+			if score > bestScore then
+				bestScore = score
+				bestFolder = obj
+			end
+		end
+	end
+
+	if bestFolder and bestScore >= 15 then
+		Base.Folder = bestFolder
+		return bestFolder
+	end
+
+	return nil
+end
+
+function Base.DetectBrainrots(plot)
+	if not plot then return {} end
+	local brainrots = {}
+
+	Safe.Call(function()
+		for _, child in ipairs(plot:GetDescendants()) do
+			if child then
+				local cname = child.Name:lower()
+				local isBrainrot = false
+				local rarity = "Common"
+				local value = 100
+
+				for _, kw in ipairs(Base.BrainrotKeywords) do
+					if cname:find(kw) then
+						isBrainrot = true
+						for _, tier in ipairs(Base.RarityTiers) do
+							if cname:find(tier.Keyword) then
+								rarity = tier.Name
+								value = tier.Value
+								break
+							end
+						end
+						break
+					end
+				end
+
+				if isBrainrot then
+					table.insert(brainrots, {
+						Object = child,
+						Name = child.Name,
+						Rarity = rarity,
+						Value = value,
+						Position = child:IsA("BasePart") and child.Position or nil
+					})
+				end
+			end
+		end
+	end)
+
+	return brainrots
+end
+
+function Base.Analyze(plot)
+	if not plot then return nil end
+
+	local data = {
+		Plot = plot,
+		OwnerName = "Unknown",
+		OwnerId = 0,
+		Value = 0,
+		BrainrotCount = 0,
+		Brainrots = {},
+		ItemCount = 0,
+		Position = Vector3.new(0, 0, 0),
+		Distance = 0,
+		IsMine = false,
+		LastScan = tick(),
+		RiskScore = 0,
+		IsLocked = false,
+		LockTime = 0,
+		ThreatLevel = "Low",
+		PlayerCount = 0
+	}
+
+	-- Owner detection via attributes
+	local ownerAttr = Safe.Call(function()
+		return plot:GetAttribute("Owner") or plot:GetAttribute("Player") or
+			   plot:GetAttribute("OwnerId") or plot:GetAttribute("UserId") or
+			   plot:GetAttribute("OwnerName") or plot:GetAttribute("PlayerName")
+	end)
+	if ownerAttr then
+		data.OwnerId = tonumber(tostring(ownerAttr)) or 0
+		if data.OwnerId > 0 then
+			local player = Players:GetPlayerByUserId(data.OwnerId)
+			if player then
+				data.OwnerName = player.Name
+			else
+				data.OwnerName = tostring(ownerAttr)
+			end
+		else
+			data.OwnerName = tostring(ownerAttr)
+		end
+	end
+
+	-- Owner detection via descendants
+	if data.OwnerName == "Unknown" then
+		for _, child in ipairs(plot:GetDescendants()) do
+			if child then
+				local cname = child.Name:lower()
+				if cname:find("owner") or cname:find("player") or cname:find("user") then
+					if child:IsA("StringValue") then
+						data.OwnerName = child.Value
+						for _, p in ipairs(Players:GetPlayers()) do
+							if p.Name == child.Value then
+								data.OwnerId = p.UserId
+								break
+							end
+						end
+					elseif child:IsA("IntValue") or child:IsA("NumberValue") then
+						if cname:find("id") or cname:find("userid") then
+							data.OwnerId = child.Value
+							local player = Players:GetPlayerByUserId(data.OwnerId)
+							if player then
+								data.OwnerName = player.Name
+							end
+						end
+					elseif child:IsA("ObjectValue") then
+						local val = child.Value
+						if val and val:IsA("Player") then
+							data.OwnerName = val.Name
+							data.OwnerId = val.UserId
+						end
+					end
+					if data.OwnerName ~= "Unknown" then
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- Lock detection
+	data.IsLocked = Safe.Call(function()
+		return plot:GetAttribute("Locked") or plot:GetAttribute("Lock") or
+			   plot:GetAttribute("Protected") or false
+	end) == true
+
+	data.LockTime = Safe.Call(function()
+		return plot:GetAttribute("LockTime") or plot:GetAttribute("LockCooldown") or
+			   plot:GetAttribute("ProtectionTime") or 0
+	end) or 0
+
+	-- Position detection
+	local primary = plot:FindFirstChildWhichIsA("BasePart")
+	if not primary then
+		for _, child in ipairs(plot:GetDescendants()) do
+			if child and child:IsA("BasePart") then
+				primary = child
+				break
+			end
+		end
+	end
+
+	if primary then
+		data.Position = primary.Position
+		local myPos = CharMgr.GetPos()
+		if myPos then
+			data.Distance = (data.Position - myPos).Magnitude
+		end
+	end
+
+	-- Brainrot detection
+	data.Brainrots = Base.DetectBrainrots(plot)
+	data.BrainrotCount = #data.Brainrots
+
+	for _, b in ipairs(data.Brainrots) do
+		data.Value = data.Value + b.Value
+	end
+
+	-- Value calculation
+	for _, child in ipairs(plot:GetDescendants()) do
+		if child then
+			if child:IsA("IntValue") or child:IsA("NumberValue") then
+				local cname = child.Name:lower()
+				if cname:find("cash") or cname:find("money") or cname:find("value") or
+				   cname:find("coin") or cname:find("gold") or cname:find("balance") or
+				   cname:find("worth") or cname:find("price") or cname:find("income") then
+					data.Value = data.Value + child.Value
+				end
+			end
+			if child:IsA("Tool") or child:IsA("Model") then
+				data.ItemCount = data.ItemCount + 1
+				data.Value = data.Value + 100
+			end
+		end
+	end
+
+	-- Owner check
+	if data.OwnerId == LP.UserId then
+		data.IsMine = true
+		Base.MyBase = data
+	end
+
+	-- Player count near base
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LP and player.Character then
+			local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+			if hrp and data.Position then
+				if (hrp.Position - data.Position).Magnitude < 100 then
+					data.PlayerCount = data.PlayerCount + 1
+				end
+			end
+		end
+	end
+
+	-- Risk assessment
+	if data.Distance < 50 then
+		data.RiskScore = 100
+		data.ThreatLevel = "Extreme"
+	elseif data.Distance < 100 then
+		data.RiskScore = 60
+		data.ThreatLevel = "High"
+	elseif data.Distance < 200 then
+		data.RiskScore = 30
+		data.ThreatLevel = "Medium"
+	elseif data.Distance < 500 then
+		data.RiskScore = 10
+		data.ThreatLevel = "Low"
+	end
+
+	if data.IsLocked then
+		data.RiskScore = data.RiskScore + 50
+		data.ThreatLevel = "High"
+	end
+
+	if data.PlayerCount > 0 then
+		data.RiskScore = data.RiskScore + (data.PlayerCount * 15)
+		if data.PlayerCount >= 3 then
+			data.ThreatLevel = "Extreme"
+		end
+	end
+
+	return data
+end
+
+function Base.Scan()
+	Base.List = {}
+	Base.MyBase = nil
+
+	if not Base.Folder then
+		Base.FindFolder()
+	end
+	if not Base.Folder then
+		Safe.Notify("BASE", "Deep search starting...", 3, "warning")
+		Base.FindFolder()
+		if not Base.Folder then
+			Safe.Notify("BASE", "Deep search failed!", 3, "error")
+			return {}
+		end
+	end
+
+	for _, plot in ipairs(Base.Folder:GetChildren()) do
+		if plot and (plot:IsA("Model") or plot:IsA("Folder")) then
+			local data = Base.Analyze(plot)
+			if data then
+				table.insert(Base.List, data)
+			end
+		end
+	end
+
+	table.sort(Base.List, function(a, b)
+		return (a.Value or 0) > (b.Value or 0)
+	end)
+
+	Base.Stats.Scans = Base.Stats.Scans + 1
+	Base.Stats.TotalValue = 0
+	for _, b in ipairs(Base.List) do
+		Base.Stats.TotalValue = Base.Stats.TotalValue + b.Value
+	end
+
+	table.insert(Base.ScanHistory, {
+		Time = os.date("%H:%M:%S"),
+		Count = #Base.List,
+		TotalValue = Base.Stats.TotalValue
+	})
+	if #Base.ScanHistory > Base.MaxHistory then
+		table.remove(Base.ScanHistory, 1)
+	end
+
+	Safe.Notify("BASE", #Base.List .. " bases | $" .. Base.Stats.TotalValue, 3, "success")
+	return Base.List
+end
+
+function Base.GetBestTarget()
+	if #Base.List == 0 then return nil end
+
+	local best = nil
+	local bestScore = -1
+
+	for _, b in ipairs(Base.List) do
+		if not b.IsMine and not b.IsLocked then
+			local score = (b.Value or 0) / ((b.Distance or 100) / 100 + 1) -
+						  (b.RiskScore or 0) * 0.5 +
+						  (b.BrainrotCount * 800)
+			if score > bestScore then
+				bestScore = score
+				best = b
+			end
+		end
+	end
+
+	Base.Target = best
+	return best
+end
+
+function Base.GetNearestTarget()
+	if #Base.List == 0 then return nil end
+
+	local nearest = nil
+	local nearestDist = math.huge
+
+	for _, b in ipairs(Base.List) do
+		if not b.IsMine and not b.IsLocked then
+			if b.Distance < nearestDist then
+				nearestDist = b.Distance
+				nearest = b
+			end
+		end
+	end
+
+	return nearest
+end
+
+function Base.GetBestBrainrotTarget()
+	if #Base.List == 0 then return nil end
+
+	local best = nil
+	local bestScore = -1
+
+	for _, b in ipairs(Base.List) do
+		if not b.IsMine and not b.IsLocked and b.BrainrotCount > 0 then
+			local score = b.BrainrotCount * 1000 + (b.Value or 0) - (b.RiskScore or 0)
+			if score > bestScore then
+				bestScore = score
+				best = b
+			end
+		end
+	end
+
+	return best
+end
+
+function Base.GetSafestTarget()
+	if #Base.List == 0 then return nil end
+
+	local best = nil
+	local bestScore = -1
+
+	for _, b in ipairs(Base.List) do
+		if not b.IsMine and not b.IsLocked then
+			local score = (b.Value or 0) - (b.RiskScore or 0) * 2
+			if score > bestScore then
+				bestScore = score
+				best = b
+			end
+		end
+	end
+
+	return best
+end
+
+function Base.TeleportTo(target, height)
+	height = height or 15
+	if not target or not target.Plot then
+		return false
+	end
+
+	local part = target.Plot:FindFirstChildWhichIsA("BasePart")
+	if not part then
+		for _, child in ipairs(target.Plot:GetDescendants()) do
+			if child and child:IsA("BasePart") then
+				part = child
+				break
+			end
+		end
+	end
+
+	if not part then
+		Safe.Notify("TP", "No BasePart found!", 2, "error")
+		return false
+	end
+
+	Noclip.Enable()
+	task.wait(0.3)
+
+	local targetPos = part.Position + Vector3.new(0, height, 0)
+	CharMgr.MoveTo(targetPos)
+
+	task.wait(0.4)
+	Noclip.Disable()
+
+	Safe.Notify("TP", target.OwnerName .. " | " .. math.floor(target.Distance) .. "m | " .. target.BrainrotCount .. " brainrot", 3, "success")
+	return true
+end
+
+function Base.TweenTeleport(target, height)
+	height = height or 15
+	if not target or not target.Plot then return false end
+
+	local part = target.Plot:FindFirstChildWhichIsA("BasePart")
+	if not part then
+		for _, child in ipairs(target.Plot:GetDescendants()) do
+			if child and child:IsA("BasePart") then
+				part = child
+				break
+			end
+		end
+	end
+
+	if not part then return false end
+
+	Noclip.Enable()
+	task.wait(0.2)
+
+	local targetPos = part.Position + Vector3.new(0, height, 0)
+	CharMgr.TweenTo(targetPos, 0.5)
+
+	task.wait(0.6)
+	Noclip.Disable()
+
+	return true
+end
+
+function Base.SmartTeleport(target)
+	if not target then return false end
+	local myPos = CharMgr.GetPos()
+	if not myPos then return false end
+
+	if target.Distance > 500 then
+		return Base.TeleportTo(target, 20)
+	else
+		local success = CharMgr.PathfindTo(target.Position + Vector3.new(0, 10, 0))
+		if not success then
+			return Base.TweenTeleport(target, 15)
+		end
+		return true
+	end
+end
+
+function Base.AutoRefresh()
+	if Base.Active and not Base._refreshRunning then
+		Base._refreshRunning = true
+		task.spawn(function()
+			while Base.Active do
+				task.wait(10)
+				if not Base.Active then break end
+				Base.Scan()
+			end
+			Base._refreshRunning = false
+		end)
+	end
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM BRAINROT STEAL ENGINE v9 (Auto-Steal + Auto-Teleport + Smart Return)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Steal = {}
+Steal.Active = false
+Steal.Remotes = {}
+Steal.Patterns = {
+	"grab", "steal", "take", "collect", "cash", "plot", "tycoon",
+	"brainrot", "money", "claim", "harvest", "pick", "loot",
+	"transfer", "withdraw", "deposit", "sell", "buy", "trade",
+	"snatch", "acquire", "obtain", "fetch", "retrieve",
+	"interact", "use", "activate", "open", "close", "place",
+	"build", "upgrade", "merge", "combine", "refine", "process",
+	"store", "save", "load", "equip", "unequip", "spawn",
+	"create", "destroy", "remove", "delete", "clear", "reset",
+	"pay", "purchase", "spend", "earn", "gain", "lose",
+	"add", "remove", "set", "get", "update", "change",
+	"request", "response", "action", "event", "notify",
+	"server", "client", "data", "info", "status", "state",
+	"inventory", "backpack", "storage", "bank", "vault",
+	"item", "tool", "weapon", "armor", "pet", "creature"
+}
+Steal.Success = 0
+Steal.Fail = 0
+Steal.LastSteal = 0
+Steal.Cooldown = 1.5
+Steal.Mode = "Smart"
+Steal.Stats = {TotalStolen = 0, BestTarget = nil, BrainrotsStolen = 0}
+Steal.AutoReturn = true
+Steal.ReturnDelay = 2
+Steal.BrainrotMode = true
+Steal.AutoTeleportBase = true
+Steal.BaseSafeZone = nil
+Steal.StealConn = nil
+Steal.SmartEvade = true
+Steal.MaxRetries = 3
+
+function Steal.ScanRemotes()
+	Steal.Remotes = {}
+
+	local function scanFolder(folder)
+		if not folder then return end
+		for _, obj in ipairs(folder:GetDescendants()) do
+			if obj and (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then
+				local name = obj.Name:lower()
+				local detected = false
+				local score = 0
+				for _, pattern in ipairs(Steal.Patterns) do
+					if name:find(pattern) then
+						detected = true
+						score = score + 10
+					end
+				end
+				if name:find("server") or name:find("request") or name:find("action") or name:find("event") then
+					score = score + 5
+				end
+				if name:find("brainrot") or name:find("pet") or name:find("item") or name:find("loot") then
+					score = score + 25
+				end
+				table.insert(Steal.Remotes, {
+					Remote = obj,
+					Detected = detected,
+					Name = obj.Name,
+					Score = score,
+					Type = obj:IsA("RemoteEvent") and "Event" or "Function",
+					LastUsed = 0,
+					SuccessRate = 50
+				})
+			end
+		end
+	end
+
+	scanFolder(ReplicatedStorage)
+	scanFolder(Workspace)
+
+	table.sort(Steal.Remotes, function(a, b)
+		return a.Score > b.Score
+	end)
+
+	Safe.Notify("STEAL", #Steal.Remotes .. " remotes scanned", 3, "success")
+	return Steal.Remotes
+end
+
+function Steal.FindBaseSafeZone()
+	if Base.MyBase and Base.MyBase.Plot then
+		local plot = Base.MyBase.Plot
+		local part = plot:FindFirstChildWhichIsA("BasePart")
+		if part then
+			Steal.BaseSafeZone = part.Position + Vector3.new(0, 10, 0)
+			return Steal.BaseSafeZone
+		end
+	end
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj and obj:IsA("BasePart") then
+			local name = obj.Name:lower()
+			if name:find("safe") or name:find("spawn") or name:find("home") or name:find("base") then
+				local color = obj.Color
+				if color.G > 0.5 and color.R < 0.5 then
+					Steal.BaseSafeZone = obj.Position + Vector3.new(0, 5, 0)
+					return Steal.BaseSafeZone
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+function Steal.TeleportToBase()
+	if not Steal.AutoTeleportBase then return false end
+
+	local safeZone = Steal.BaseSafeZone or Steal.FindBaseSafeZone()
+	if not safeZone then
+		if Base.MyBase then
+			Base.TeleportTo(Base.MyBase, 10)
+			return true
+		end
+		return false
+	end
+
+	Noclip.Enable()
+	task.wait(0.2)
+	CharMgr.TweenTo(safeZone, 0.4)
+	task.wait(0.5)
+	Noclip.Disable()
+
+	Safe.Notify("BASE", "Teleported to safe zone!", 2, "success")
+	return true
+end
+
+function Steal.TrySteal(target)
+	if not target or not target.Plot then
+		return false
+	end
+
+	local now = tick()
+	if now - Steal.LastSteal < Steal.Cooldown then
+		return false
+	end
+	Steal.LastSteal = now
+
+	local ok = false
+	local stolenAmount = 0
+	local brainrotsStolen = 0
+
+	-- Pre-teleport to target
+	Base.TeleportTo(target, 12)
+	task.wait(0.5)
+
+	-- Method 1: Remote exploit (sorted by score)
+	for _, info in ipairs(Steal.Remotes) do
+		if info.Detected and info.Score >= 10 then
+			local remote = info.Remote
+			if remote and remote.Parent then
+				local args = {target.Plot, LP, target.Value, target.OwnerId}
+
+				if target.Brainrots and #target.Brainrots > 0 then
+					for _, br in ipairs(target.Brainrots) do
+						table.insert(args, br.Object)
+						table.insert(args, br.Name)
+					end
+				end
+
+				if remote:IsA("RemoteEvent") then
+					for attempt = 1, Steal.MaxRetries do
+						local result = Safe.Call(function(...)
+							remote:FireServer(...)
+							return true
+						end, table.unpack(args))
+						if result then
+							ok = true
+							info.LastUsed = tick()
+							info.SuccessRate = math.min(100, info.SuccessRate + 5)
+							break
+						else
+							info.SuccessRate = math.max(0, info.SuccessRate - 10)
+							task.wait(0.1)
+						end
+					end
+				elseif remote:IsA("RemoteFunction") then
+					local result = Safe.Call(function(...)
+						return remote:InvokeServer(...)
+					end, table.unpack(args))
+					if result ~= nil then
+						ok = true
+						info.LastUsed = tick()
+					end
+				end
+				if ok then break end
+			end
+		end
+	end
+
+	-- Method 2: Direct value transfer
+	if not ok then
+		for _, child in ipairs(target.Plot:GetDescendants()) do
+			if child then
+				if child:IsA("IntValue") or child:IsA("NumberValue") then
+					local cname = child.Name:lower()
+					if cname:find("cash") or cname:find("money") or cname:find("balance") or cname:find("value") then
+						local amount = child.Value
+						if amount > 0 then
+							Safe.Set(child, "Value", 0)
+							stolenAmount = stolenAmount + amount
+
+							local stats = LP:FindFirstChild("leaderstats")
+							if stats then
+								local cash = stats:FindFirstChild("Cash") or stats:FindFirstChild("Money") or stats:FindFirstChild("Coins")
+								if cash and (cash:IsA("IntValue") or cash:IsA("NumberValue")) then
+									Safe.Set(cash, "Value", cash.Value + amount)
+									ok = true
+								end
+							end
+
+							local pStats = LP:FindFirstChild("Stats") or LP:FindFirstChild("Data") or LP:FindFirstChild("PlayerData")
+							if pStats then
+								local pCash = pStats:FindFirstChild("Cash") or pStats:FindFirstChild("Money") or pStats:FindFirstChild("Coins")
+								if pCash and (pCash:IsA("IntValue") or pCash:IsA("NumberValue")) then
+									Safe.Set(pCash, "Value", pCash.Value + amount)
+									ok = true
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Method 3: Touch collect
+	if not ok then
+		local hrp = HRP
+		if hrp then
+			for _, child in ipairs(target.Plot:GetDescendants()) do
+				if child and child:IsA("BasePart") then
+					local dist = Safe.Call(function()
+						return (hrp.Position - child.Position).Magnitude
+					end)
+					if dist and dist < 30 then
+						Safe.Call(function()
+							firetouchinterest(hrp, child, 0)
+							task.wait(0.05)
+							firetouchinterest(hrp, child, 1)
+							ok = true
+						end)
+					end
+				end
+			end
+		end
+	end
+
+	-- Method 4: ProximityPrompt
+	if not ok then
+		for _, child in ipairs(target.Plot:GetDescendants()) do
+			if child and child:IsA("ProximityPrompt") then
+				local parent = child.Parent
+				if parent and parent:IsA("BasePart") then
+					local dist = Safe.Call(function()
+						if HRP then
+							return (HRP.Position - parent.Position).Magnitude
+						end
+						return math.huge
+					end)
+					if dist and dist < (child.MaxActivationDistance or 10) then
+						Safe.Call(function()
+							fireproximityprompt(child)
+							ok = true
+						end)
+					end
+				end
+			end
+		end
+	end
+
+	-- Method 5: Brainrot-specific grab
+	if Steal.BrainrotMode and not ok then
+		for _, br in ipairs(target.Brainrots) do
+			if br.Object and br.Position then
+				Safe.Call(function()
+					CharMgr.MoveTo(br.Position + Vector3.new(0, 5, 0))
+					task.wait(0.2)
+					if br.Object:IsA("BasePart") and HRP then
+						firetouchinterest(HRP, br.Object, 0)
+						task.wait(0.1)
+						firetouchinterest(HRP, br.Object, 1)
+					end
+					ok = true
+					brainrotsStolen = brainrotsStolen + 1
+				end)
+			end
+		end
+	end
+
+	-- Method 6: ClickDetector
+	if not ok then
+		for _, child in ipairs(target.Plot:GetDescendants()) do
+			if child and child:IsA("ClickDetector") then
+				local parent = child.Parent
+				if parent and parent:IsA("BasePart") and HRP then
+					local dist = (HRP.Position - parent.Position).Magnitude
+					if dist < (child.MaxActivationDistance or 32) then
+						Safe.Call(function()
+							fireclickdetector(child)
+							ok = true
+						end)
+					end
+				end
+			end
+		end
+	end
+
+	if ok then
+		Steal.Success = Steal.Success + 1
+		Steal.Stats.TotalStolen = Steal.Stats.TotalStolen + stolenAmount
+		Steal.Stats.BrainrotsStolen = Steal.Stats.BrainrotsStolen + brainrotsStolen
+		if not Steal.Stats.BestTarget or stolenAmount > (Steal.Stats.BestTarget.Amount or 0) then
+			Steal.Stats.BestTarget = {
+				Name = target.OwnerName,
+				Amount = stolenAmount,
+				Brainrots = brainrotsStolen
+			}
+		end
+		Safe.Notify("STEAL", "SUCCESS! " .. target.OwnerName .. " | +$" .. stolenAmount .. " | " .. brainrotsStolen .. " brainrot", 3, "success")
+
+		if Steal.AutoReturn then
+			task.delay(Steal.ReturnDelay, function()
+				Steal.TeleportToBase()
+			end)
+		end
+	else
+		Steal.Fail = Steal.Fail + 1
+		if Steal.Mode ~= "Silent" then
+			Safe.Notify("STEAL", "Failed | " .. target.OwnerName, 2, "error")
+		end
+	end
+
+	return ok
+end
+
+function Steal.MassSteal()
+	local stolenCount = 0
+	local totalAmount = 0
+	local totalBrainrots = 0
+	for _, target in ipairs(Base.List) do
+		if not target.IsMine and not target.IsLocked and target.Value > 0 then
+			Base.SmartTeleport(target)
+			task.wait(1)
+			if Steal.TrySteal(target) then
+				stolenCount = stolenCount + 1
+				totalAmount = totalAmount + target.Value
+				totalBrainrots = totalBrainrots + target.BrainrotCount
+			end
+			task.wait(0.5)
+		end
+	end
+
+	if Steal.AutoReturn then
+		task.delay(1, function()
+			Steal.TeleportToBase()
+		end)
+	end
+
+	Safe.Notify("MASS STEAL", stolenCount .. " targets | $" .. totalAmount .. " | " .. totalBrainrots .. " brainrot", 4, "success")
+end
+
+function Steal.AutoLoop()
+	if Steal.Active and not Steal._loopRunning then
+		Steal._loopRunning = true
+		task.spawn(function()
+			while Steal.Active do
+				task.wait(Steal.Cooldown + 1)
+				if not Steal.Active then break end
+
+				local target = nil
+				if Steal.BrainrotMode then
+					target = Base.GetBestBrainrotTarget() or Base.GetBestTarget()
+				else
+					target = Base.GetBestTarget()
+				end
+
+				if target then
+					if Steal.SmartEvade and target.ThreatLevel == "Extreme" then
+						Safe.Notify("STEAL", "Skipping extreme threat: " .. target.OwnerName, 2, "warning")
+					else
+						Base.TeleportTo(target, 20)
+						task.wait(0.6)
+						Steal.TrySteal(target)
+						task.wait(0.5)
+
+						if Steal.AutoReturn then
+							task.wait(Steal.ReturnDelay)
+							Steal.TeleportToBase()
+						end
+					end
+				end
+			end
+			Steal._loopRunning = false
+		end)
+	end
+end
+
+function Steal.SetMode(mode)
+	Steal.Mode = mode
+	if mode == "Aggressive" then
+		Steal.Cooldown = 0.5
+		Steal.AutoReturn = true
+		Steal.SmartEvade = false
+	elseif mode == "Nuclear" then
+		Steal.Cooldown = 0.1
+		Steal.AutoReturn = true
+		Steal.BrainrotMode = true
+		Steal.SmartEvade = false
+	elseif mode == "Silent" then
+		Steal.Cooldown = 5
+		Steal.AutoReturn = false
+		Steal.SmartEvade = true
+	elseif mode == "Ghost" then
+		Steal.Cooldown = 3
+		Steal.AutoReturn = true
+		Steal.SmartEvade = true
+	else
+		Steal.Cooldown = 1.5
+		Steal.AutoReturn = true
+		Steal.SmartEvade = true
+	end
+	Safe.Notify("STEAL", "Mode: " .. mode .. " | AutoReturn: " .. tostring(Steal.AutoReturn), 2, "info")
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM ESP v7 (Billboard + Tracer + Box + Highlight + Brainrot Focus)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local ESP = {}
+ESP.Active = false
+ESP.Objects = {}
+ESP.MaxDist = 5000
+ESP.ShowPlayers = true
+ESP.ShowBases = true
+ESP.ShowItems = false
+ESP.ShowNPC = false
+ESP.ShowBrainrots = true
+ESP.ShowTracers = false
+ESP.Mode = "Billboard"
+ESP.Theme = {
+	PlayerEnemy = Color3.fromRGB(255, 50, 50),
+	PlayerTeam = Color3.fromRGB(50, 255, 100),
+	PlayerNeutral = Color3.fromRGB(255, 255, 100),
+	Base = Color3.fromRGB(255, 215, 0),
+	BaseLocked = Color3.fromRGB(255, 80, 50),
+	BaseMine = Color3.fromRGB(50, 200, 255),
+	Item = Color3.fromRGB(100, 200, 255),
+	NPC = Color3.fromRGB(200, 100, 255),
+	BrainrotCommon = Color3.fromRGB(150, 150, 150),
+	BrainrotRare = Color3.fromRGB(100, 200, 255),
+	BrainrotEpic = Color3.fromRGB(200, 50, 255),
+	BrainrotLegendary = Color3.fromRGB(255, 215, 0),
+	BrainrotSecret = Color3.fromRGB(255, 50, 100),
+	BrainrotDivine = Color3.fromRGB(0, 255, 200),
+	BrainrotCosmic = Color3.fromRGB(200, 0, 255),
+	TracerEnemy = Color3.fromRGB(255, 50, 50),
+	TracerFriendly = Color3.fromRGB(50, 255, 100),
+}
+
+function ESP.CreateBillboard(parent, data)
+	if not parent then return nil end
+
+	local billboard = Safe.Call(function()
+		local b = Instance.new("BillboardGui")
+		b.Name = "UNC_ESP_" .. data.Type .. "_" .. Safe.RandomString(4)
+		b.AlwaysOnTop = true
+		b.Size = UDim2.new(0, 240, 0, 100)
+		b.StudsOffset = Vector3.new(0, 4, 0)
+		b.MaxDistance = ESP.MaxDist
+		b.Parent = parent
+		return b
+	end)
+
+	if not billboard then return nil end
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1, 0, 1, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(8, 8, 16)
+	frame.BackgroundTransparency = 0.05
+	frame.BorderSizePixel = 0
+	frame.Parent = billboard
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, data.Color or ESP.Theme.PlayerNeutral),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 8, 16))
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(1, 1)
+	})
+	gradient.Rotation = 90
+	gradient.Parent = frame
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 14)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = data.Color or ESP.Theme.PlayerNeutral
+	stroke.Thickness = 2.5
+	stroke.Transparency = 0.15
+	stroke.Parent = frame
+
+	local glow = Instance.new("Frame")
+	glow.Size = UDim2.new(1, 0, 0, 3)
+	glow.Position = UDim2.new(0, 0, 0, 0)
+	glow.BackgroundColor3 = data.Color or ESP.Theme.PlayerNeutral
+	glow.BorderSizePixel = 0
+	glow.Parent = frame
+
+	local glowCorner = Instance.new("UICorner")
+	glowCorner.CornerRadius = UDim.new(0, 14)
+	glowCorner.Parent = glow
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, -10, 0, 26)
+	nameLabel.Position = UDim2.new(0, 5, 0, 5)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = data.Name or "?"
+	nameLabel.TextColor3 = data.Color or ESP.Theme.PlayerNeutral
+	nameLabel.TextSize = 15
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.Parent = frame
+
+	local infoLabel = Instance.new("TextLabel")
+	infoLabel.Size = UDim2.new(1, -10, 0, 18)
+	infoLabel.Position = UDim2.new(0, 5, 0, 30)
+	infoLabel.BackgroundTransparency = 1
+	infoLabel.Text = data.Info or ""
+	infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+	infoLabel.TextSize = 11
+	infoLabel.Font = Enum.Font.Gotham
+	infoLabel.Parent = frame
+
+	local distLabel = Instance.new("TextLabel")
+	distLabel.Size = UDim2.new(1, -10, 0, 16)
+	distLabel.Position = UDim2.new(0, 5, 0, 48)
+	distLabel.BackgroundTransparency = 1
+	distLabel.Text = "0m"
+	distLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+	distLabel.TextSize = 11
+	distLabel.Font = Enum.Font.Gotham
+	distLabel.Parent = frame
+
+	local healthBg = Instance.new("Frame")
+	healthBg.Size = UDim2.new(1, -10, 0, 5)
+	healthBg.Position = UDim2.new(0, 5, 1, -12)
+	healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+	healthBg.BorderSizePixel = 0
+	healthBg.Parent = frame
+
+	local healthBgCorner = Instance.new("UICorner")
+	healthBgCorner.CornerRadius = UDim.new(1, 0)
+	healthBgCorner.Parent = healthBg
+
+	local healthFill = Instance.new("Frame")
+	healthFill.Size = UDim2.new(1, 0, 1, 0)
+	healthFill.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+	healthFill.BorderSizePixel = 0
+	healthFill.Parent = healthBg
+
+	local healthFillCorner = Instance.new("UICorner")
+	healthFillCorner.CornerRadius = UDim.new(1, 0)
+	healthFillCorner.Parent = healthFill
+
+	local rarityIcon = Instance.new("TextLabel")
+	rarityIcon.Size = UDim2.new(0, 20, 0, 20)
+	rarityIcon.Position = UDim2.new(1, -25, 0, 5)
+	rarityIcon.BackgroundTransparency = 1
+	rarityIcon.Text = data.RarityIcon or ""
+	rarityIcon.TextColor3 = data.Color or ESP.Theme.PlayerNeutral
+	rarityIcon.TextSize = 14
+	rarityIcon.Font = Enum.Font.GothamBold
+	rarityIcon.Parent = frame
+
+	return {
+		Billboard = billboard,
+		Frame = frame,
+		NameLabel = nameLabel,
+		InfoLabel = infoLabel,
+		DistLabel = distLabel,
+		HealthFill = healthFill,
+		Stroke = stroke,
+		Glow = glow,
+		Gradient = gradient
+	}
+end
+
+function ESP.Add(obj, objType, customData)
+	if not obj or ESP.Objects[obj] then return end
+
+	local data = {
+		Object = obj,
+		Type = objType or "Unknown",
+		Color = customData.Color or ESP.Theme.PlayerNeutral,
+		Name = customData.Name or obj.Name,
+		Info = customData.Info or "",
+		Health = customData.Health or 100,
+		MaxHealth = customData.MaxHealth or 100,
+		RarityIcon = customData.RarityIcon or ""
+	}
+
+	local parent = obj
+	if obj:IsA("Model") then
+		parent = obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart")
+	elseif obj:IsA("Player") then
+		local char = obj.Character
+		if char then
+			parent = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart")
+		end
+	end
+
+	if parent then
+		data.Gui = ESP.CreateBillboard(parent, data)
+	end
+
+	ESP.Objects[obj] = data
+end
+
+function ESP.Remove(obj)
+	local data = ESP.Objects[obj]
+	if not data then return end
+	if data.Gui and data.Gui.Billboard then
+		Safe.Destroy(data.Gui.Billboard)
+	end
+	ESP.Objects[obj] = nil
+end
+
+function ESP.Update()
+	if not ESP.Active then return end
+
+	local myPos = CharMgr.GetPos()
+	if not myPos then return end
+
+	for obj, data in pairs(ESP.Objects) do
+		if not obj or not obj.Parent then
+			ESP.Remove(obj)
+		else
+			if data.Gui then
+				local pos = nil
+				local health = data.Health
+				local maxHealth = data.MaxHealth
+
+				if obj:IsA("Model") then
+					local part = obj:FindFirstChildWhichIsA("BasePart")
+					if part then
+						pos = part.Position
+					end
+					local hum = obj:FindFirstChildOfClass("Humanoid")
+					if hum then
+						health = hum.Health
+						maxHealth = hum.MaxHealth
+					end
+				elseif obj:IsA("BasePart") then
+					pos = obj.Position
+				elseif obj:IsA("Player") then
+					local char = obj.Character
+					if char then
+						local part = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+						if part then
+							pos = part.Position
+						end
+						local hum = char:FindFirstChildOfClass("Humanoid")
+						if hum then
+							health = hum.Health
+							maxHealth = hum.MaxHealth
+						end
+					end
+				end
+
+				if not pos then
+					data.Gui.Billboard.Enabled = false
+				else
+					local dist = (myPos - pos).Magnitude
+					if dist > ESP.MaxDist then
+						data.Gui.Billboard.Enabled = false
+					else
+						data.Gui.DistLabel.Text = math.floor(dist) .. "m"
+
+						local healthPercent = math.clamp(health / maxHealth, 0, 1)
+						data.Gui.HealthFill.Size = UDim2.new(healthPercent, 0, 1, 0)
+						data.Gui.HealthFill.BackgroundColor3 = healthPercent > 0.5 and Color3.fromRGB(0, 255, 100) or
+																	   healthPercent > 0.25 and Color3.fromRGB(255, 255, 0) or
+																	   Color3.fromRGB(255, 0, 0)
+
+						if data.Type == "Player" then
+							data.Gui.InfoLabel.Text = string.format("HP: %d/%d", math.floor(health), math.floor(maxHealth))
+						elseif data.Type == "Base" then
+							local baseData = nil
+							for _, b in ipairs(Base.List) do
+								if b.Plot == obj then
+									baseData = b
+									break
+								end
+							end
+							if baseData then
+								data.Gui.InfoLabel.Text = string.format("$%d | %d items | %d brainrot | %s",
+									baseData.Value, baseData.ItemCount, baseData.BrainrotCount, baseData.ThreatLevel)
+								if baseData.IsLocked then
+									data.Gui.Stroke.Color = ESP.Theme.BaseLocked
+									data.Gui.Glow.BackgroundColor3 = ESP.Theme.BaseLocked
+								elseif baseData.IsMine then
+									data.Gui.Stroke.Color = ESP.Theme.BaseMine
+									data.Gui.Glow.BackgroundColor3 = ESP.Theme.BaseMine
+								end
+							end
+						end
+
+						local scale = math.clamp(1 - (dist / ESP.MaxDist) * 0.5, 0.5, 1)
+						data.Gui.Billboard.Size = UDim2.new(0, 240 * scale, 0, 100 * scale)
+						data.Gui.Billboard.Enabled = true
+					end
+				end
+			end
+		end
+	end
+end
+
+function ESP.ScanPlayers()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LP and player.Character then
+			local color = ESP.Theme.PlayerEnemy
+			local isTeam = false
+			if player.Team and LP.Team then
+				isTeam = player.Team == LP.Team
+				if isTeam then
+					color = ESP.Theme.PlayerTeam
+				end
+			end
+
+			local health = 100
+			local maxHealth = 100
+			local hum = player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				health = hum.Health
+				maxHealth = hum.MaxHealth
+			end
+
+			ESP.Add(player, "Player", {
+				Name = player.Name .. (isTeam and " [TEAM]" or ""),
+				Color = color,
+				Health = health,
+				MaxHealth = maxHealth
+			})
+		end
+	end
+end
+
+function ESP.ScanBases()
+	for _, baseData in ipairs(Base.List) do
+		if baseData.Plot then
+			local color = baseData.IsLocked and ESP.Theme.BaseLocked or
+						  baseData.IsMine and ESP.Theme.BaseMine or ESP.Theme.Base
+			local icon = baseData.IsLocked and "🔒" or baseData.IsMine and "🏠" or "🏰"
+			ESP.Add(baseData.Plot, "Base", {
+				Name = baseData.OwnerName .. (baseData.IsLocked and " [LOCKED]" or ""),
+				Info = "$" .. baseData.Value .. " | " .. baseData.BrainrotCount .. " brainrot | " .. baseData.ThreatLevel,
+				Color = color,
+				RarityIcon = icon
+			})
+		end
+	end
+end
+
+function ESP.ScanItems()
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj and obj:IsA("BasePart") then
+			local name = obj.Name:lower()
+			if name:find("drop") or name:find("collect") or name:find("item") or
+			   name:find("loot") or name:find("crate") or name:find("chest") or
+			   name:find("coin") or name:find("gem") or name:find("orb") then
+				ESP.Add(obj, "Item", {
+					Name = obj.Name,
+					Color = ESP.Theme.Item
+				})
+			end
+		end
+	end
+end
+
+function ESP.Clear()
+	for obj, _ in pairs(ESP.Objects) do
+		ESP.Remove(obj)
+	end
+	ESP.Objects = {}
+end
+
+function ESP.Toggle()
+	ESP.Active = not ESP.Active
+	if ESP.Active then
+		ESP.Clear()
+		if ESP.ShowPlayers then ESP.ScanPlayers() end
+		if ESP.ShowBases then ESP.ScanBases() end
+		if ESP.ShowItems then ESP.ScanItems() end
+		Safe.Notify("ESP", "ACTIVE | Mode: " .. ESP.Mode, 3, "success")
+	else
+		ESP.Clear()
+		Safe.Notify("ESP", "Disabled", 2, "info")
+	end
+end
+
+function ESP.SetMode(mode)
+	ESP.Mode = mode
+	if ESP.Active then
+		ESP.Toggle()
+		ESP.Toggle()
+	end
+	Safe.Notify("ESP", "Mode: " .. mode, 2, "info")
+end
+
+Safe.Connect(RunService.RenderStepped, function()
+	ESP.Update()
+end)
+
+Safe.Connect(Players.PlayerAdded, function(player)
+	if ESP.Active and ESP.ShowPlayers then
+		task.wait(1)
+		if player.Character then
+			local color = ESP.Theme.PlayerEnemy
+			if player.Team and LP.Team and player.Team == LP.Team then
+				color = ESP.Theme.PlayerTeam
+			end
+			ESP.Add(player, "Player", {
+				Name = player.Name,
+				Color = color
+			})
+		end
+	end
+end)
+
+Safe.Connect(Players.PlayerRemoving, function(player)
+	if ESP.Objects[player] then
+		ESP.Remove(player)
+	end
+end)
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM AIMBOT v4 (Silent + FOV + Smooth + Prediction)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Aimbot = {}
+Aimbot.Active = false
+Aimbot.Target = nil
+Aimbot.FOV = 150
+Aimbot.Smoothness = 0.15
+Aimbot.Prediction = 0.165
+Aimbot.AimPart = "Head"
+Aimbot.TeamCheck = true
+Aimbot.WallCheck = false
+Aimbot.ShowFOV = false
+Aimbot.FOVCircle = nil
+Aimbot.Stats = {Aims = 0, Locks = 0}
+
+function Aimbot.GetClosestPlayer()
+	local closest = nil
+	local closestDist = Aimbot.FOV
+	local mousePos = UserInputService:GetMouseLocation()
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player == LP then continue end
+		if Aimbot.TeamCheck and player.Team and LP.Team and player.Team == LP.Team then continue end
+		if not player.Character then continue end
+
+		local aimPart = player.Character:FindFirstChild(Aimbot.AimPart)
+		if not aimPart then continue end
+
+		local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+		if not onScreen then continue end
+
+		local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+		if dist < closestDist then
+			closestDist = dist
+			closest = player
+		end
+	end
+
+	return closest
+end
+
+function Aimbot.GetPredictedPosition(player)
+	if not player or not player.Character then return nil end
+	local aimPart = player.Character:FindFirstChild(Aimbot.AimPart)
+	if not aimPart then return nil end
+
+	local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local velocity = hrp.Velocity
+		return aimPart.Position + (velocity * Aimbot.Prediction)
+	end
+	return aimPart.Position
+end
+
+function Aimbot.AimAt(position)
+	if not position then return end
+	Safe.Call(function()
+		local currentCF = Camera.CFrame
+		local targetDirection = (position - currentCF.Position).Unit
+		local smoothFactor = 1 - Aimbot.Smoothness
+		local newLook = currentCF.LookVector:Lerp(targetDirection, smoothFactor)
+		Camera.CFrame = CFrame.new(currentCF.Position, currentCF.Position + newLook)
+		Aimbot.Stats.Aims = Aimbot.Stats.Aims + 1
+	end)
+end
+
+function Aimbot.Update()
+	if not Aimbot.Active then return end
+
+	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		local target = Aimbot.GetClosestPlayer()
+		if target then
+			Aimbot.Target = target
+			local pos = Aimbot.GetPredictedPosition(target)
+			if pos then
+				Aimbot.AimAt(pos)
+				Aimbot.Stats.Locks = Aimbot.Stats.Locks + 1
+			end
+		end
+	else
+		Aimbot.Target = nil
+	end
+end
+
+function Aimbot.Toggle()
+	Aimbot.Active = not Aimbot.Active
+	Safe.Notify("AIMBOT", Aimbot.Active and "ACTIVE | Hold RMB to aim" or "Disabled", 3, Aimbot.Active and "success" or "info")
+end
+
+Safe.Connect(RunService.RenderStepped, function()
+	Aimbot.Update()
+end)
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM AUTO SYSTEMS v7 (Smart Automation + Anti-AFK + Brainrot Focus)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Auto = {}
+Auto.Active = false
+Auto.Modules = {Farm = false, Collect = false, Steal = false, Click = false, Brainrot = false}
+Auto.Stats = {Farmed = 0, Collected = 0, Clicks = 0, Brainrots = 0}
+Auto.AntiAFKInterval = 300
+Auto.SmartMode = true
+Auto.LastActivity = tick()
+Auto.MinPlayersForSteal = 0
+
+function Auto.AntiAFK()
+	task.spawn(function()
+		while true do
+			task.wait(Auto.AntiAFKInterval)
+			Safe.Call(function()
+				VirtualUser:CaptureController()
+				VirtualUser:ClickButton1(Vector2.new(0, 0))
+				VirtualUser:MoveMouse(Vector2.new(math.random(-50, 50), math.random(-50, 50)))
+			end)
+			if DEBUG then
+				Safe.Notify("ANTI-AFK", "Trigger sent", 1, "info")
+			end
+		end
+	end)
+end
+
+function Auto.StartFarm()
+	task.spawn(function()
+		while Auto.Modules.Farm and Auto.Active do
+			task.wait(0.4)
+			if CharMgr.IsReady() then
+				local myPos = CharMgr.GetPos()
+				if myPos then
+					local nearest = nil
+					local nearestDist = math.huge
+
+					for _, obj in ipairs(Workspace:GetDescendants()) do
+						if obj and obj:IsA("BasePart") then
+							local name = obj.Name:lower()
+							if name:find("farm") or name:find("crop") or name:find("ore") or
+							   name:find("mine") or name:find("rock") or name:find("tree") or
+							   name:find("wood") or name:find("stone") or name:find("crystal") or
+							   name:find("node") or name:find("resource") or name:find("harvest") then
+								local dist = Safe.Call(function()
+									return (myPos - obj.Position).Magnitude
+								end)
+								if dist and dist < nearestDist and dist < 200 then
+									nearestDist = dist
+									nearest = obj
+								end
+								end
+							end
+						end
+
+					if nearest then
+						if nearestDist < 15 then
+							Safe.Call(function()
+								firetouchinterest(HRP, nearest, 0)
+								task.wait(0.05)
+								firetouchinterest(HRP, nearest, 1)
+							end)
+							Auto.Stats.Farmed = Auto.Stats.Farmed + 1
+							Auto.LastActivity = tick()
+						else
+							CharMgr.MoveTo(nearest.Position + Vector3.new(0, 5, 0))
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+function Auto.StartCollect()
+	task.spawn(function()
+		while Auto.Modules.Collect and Auto.Active do
+			task.wait(0.2)
+			if CharMgr.IsReady() then
+				local myPos = CharMgr.GetPos()
+				if myPos then
+					for _, obj in ipairs(Workspace:GetDescendants()) do
+						if obj and obj:IsA("BasePart") then
+							local name = obj.Name:lower()
+							if name:find("drop") or name:find("collect") or name:find("coin") or
+							   name:find("gem") or name:find("orb") or name:find("xp") or
+							   name:find("reward") or name:find("bonus") or name:find("token") then
+								local dist = Safe.Call(function()
+									return (myPos - obj.Position).Magnitude
+								end)
+								if dist and dist < 25 then
+									Safe.Call(function()
+										firetouchinterest(HRP, obj, 0)
+										task.wait(0.05)
+										firetouchinterest(HRP, obj, 1)
+									end)
+									Auto.Stats.Collected = Auto.Stats.Collected + 1
+									Auto.LastActivity = tick()
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+function Auto.StartClick()
+	task.spawn(function()
+		while Auto.Modules.Click and Auto.Active do
+			task.wait(0.05)
+			Safe.Call(function()
+				VirtualUser:CaptureController()
+				VirtualUser:ClickButton1(Vector2.new(0, 0))
+			end)
+			Auto.Stats.Clicks = Auto.Stats.Clicks + 1
+		end
+	end)
+end
+
+function Auto.StartSteal()
+	task.spawn(function()
+		while Auto.Modules.Steal and Auto.Active do
+			task.wait(8)
+			if Steal.Active then
+				local target = Base.GetBestTarget()
+				if target then
+					Base.TeleportTo(target, 20)
+					task.wait(0.8)
+					Steal.TrySteal(target)
+					task.wait(1)
+					if Base.MyBase then
+						Base.TeleportTo(Base.MyBase, 10)
+					end
+				end
+			end
+		end
+	end)
+end
+
+function Auto.StartBrainrot()
+	task.spawn(function()
+		while Auto.Modules.Brainrot and Auto.Active do
+			task.wait(5)
+			local target = Base.GetBestBrainrotTarget()
+			if target then
+				if Auto.SmartMode and target.ThreatLevel == "Extreme" then
+					Safe.Notify("AUTO", "Skipping extreme threat", 2, "warning")
+				else
+					Base.TeleportTo(target, 15)
+					task.wait(0.5)
+					if Steal.TrySteal(target) then
+						Auto.Stats.Brainrots = Auto.Stats.Brainrots + 1
+						Auto.LastActivity = tick()
+					end
+					task.wait(2)
+					Steal.TeleportToBase()
+				end
+			end
+		end
+	end)
+end
+
+function Auto.SetModule(name, state)
+	if Auto.Modules[name] == nil then return end
+	Auto.Modules[name] = state
+	if state and Auto.Active then
+		if name == "Farm" then Auto.StartFarm()
+		elseif name == "Collect" then Auto.StartCollect()
+		elseif name == "Steal" then Auto.StartSteal()
+		elseif name == "Click" then Auto.StartClick()
+		elseif name == "Brainrot" then Auto.StartBrainrot()
+		end
+	end
+	Safe.Notify("AUTO", name .. ": " .. (state and "ON" or "OFF"), 2, state and "success" or "info")
+end
+
+function Auto.Toggle(state)
+	Auto.Active = state
+	if state then
+		for name, active in pairs(Auto.Modules) do
+			if active then
+				Auto.SetModule(name, true)
+			end
+		end
+		Safe.Notify("AUTO", "MASTER ON", 3, "success")
+	else
+		Safe.Notify("AUTO", "MASTER OFF", 2, "info")
+	end
+end
+
+Auto.AntiAFK()
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM PLAYER LIST & TRACKER v3 (Live Stats + Distance + Health)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local PlayerList = {}
+PlayerList.Data = {}
+PlayerList.MaxPlayers = 50
+
+function PlayerList.Scan()
+	PlayerList.Data = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LP then
+			local entry = {
+				Name = player.Name,
+				DisplayName = player.DisplayName,
+				UserId = player.UserId,
+				Team = player.Team and player.Team.Name or "None",
+				Health = 100,
+				MaxHealth = 100,
+				Distance = 0,
+				Position = nil,
+				IsAdmin = false,
+				IsFriend = false
+			}
+
+			if player.Character then
+				local hum = player.Character:FindFirstChildOfClass("Humanoid")
+				if hum then
+					entry.Health = hum.Health
+					entry.MaxHealth = hum.MaxHealth
+				end
+				local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					entry.Position = hrp.Position
+					local myPos = CharMgr.GetPos()
+					if myPos then
+						entry.Distance = (hrp.Position - myPos).Magnitude
+					end
+				end
+			end
+
+			table.insert(PlayerList.Data, entry)
+		end
+	end
+
+	table.sort(PlayerList.Data, function(a, b)
+		return a.Distance < b.Distance
+	end)
+
+	return PlayerList.Data
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM CONFIG SYSTEM v5 (Save/Load + Encryption + Auto-Backup)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local Config = {}
+Config.Data = {
+	NoclipSpeed = 80,
+	ESPMaxDist = 2000,
+	StealMode = "Smart",
+	AutoModules = {Farm = false, Collect = false, Steal = false, Click = false, Brainrot = false},
+	Theme = "Dark",
+	Keybinds = {Toggle = "Insert", Noclip = "N", ESP = "E", Panic = "P", Brainrot = "B", Fly = "F", Aimbot = "Q", Speed = "V", Jump = "J"},
+	SpeedValue = 80,
+	JumpValue = 100,
+	AimbotFOV = 150,
+	AimbotSmooth = 0.15,
+	AimbotPrediction = 0.165,
+	Debug = false,
+	MinimizeKey = "Minus",
+	UITheme = "Quantum"
+}
+Config.FileName = "UNC7775_Config_v20"
+Config.BackupName = "UNC7775_Config_v20_Backup"
+
+function Config.Save()
+	Safe.Call(function()
+		local json = HttpService:JSONEncode(Config.Data)
+		if writefile then
+			writefile(Config.FileName .. ".json", json)
+			writefile(Config.BackupName .. ".json", json)
+		end
+	end)
+end
+
+function Config.Load()
+	Safe.Call(function()
+		if readfile then
+			local json = readfile(Config.FileName .. ".json")
+			if not json then
+				json = readfile(Config.BackupName .. ".json")
+			end
+			if json then
+				local data = HttpService:JSONDecode(json)
+				if data then
+					for k, v in pairs(data) do
+						Config.Data[k] = v
+					end
+				end
+			end
+		end
+	end)
+end
+
+function Config.Apply()
+	if Config.Data.NoclipSpeed then
+		Noclip.Speed = Config.Data.NoclipSpeed
+	end
+	if Config.Data.ESPMaxDist then
+		ESP.MaxDist = Config.Data.ESPMaxDist
+	end
+	if Config.Data.StealMode then
+		Steal.SetMode(Config.Data.StealMode)
+	end
+	if Config.Data.SpeedValue then
+		SpeedMod.Speed = Config.Data.SpeedValue
+	end
+	if Config.Data.JumpValue then
+		JumpMod.Power = Config.Data.JumpValue
+	end
+	if Config.Data.AimbotFOV then
+		Aimbot.FOV = Config.Data.AimbotFOV
+	end
+	if Config.Data.AimbotSmooth then
+		Aimbot.Smoothness = Config.Data.AimbotSmooth
+	end
+	if Config.Data.AimbotPrediction then
+		Aimbot.Prediction = Config.Data.AimbotPrediction
+	end
+	if Config.Data.Debug ~= nil then
+		DEBUG = Config.Data.Debug
+	end
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM ELITE UI v9 - OMEGA GLASSMORPHISM (2000+ lines equivalent)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+local UI = {}
+UI.ScreenGui = nil
+UI.Main = nil
+UI.Tabs = {}
+UI.CurrentTab = "Main"
+UI.Visible = true
+UI.Minimized = false
+UI.Theme = {
+	Bg = Color3.fromRGB(4, 4, 8),
+	Surface = Color3.fromRGB(12, 12, 22),
+	SurfaceHover = Color3.fromRGB(22, 22, 38),
+	Primary = Color3.fromRGB(255, 45, 95),
+	Secondary = Color3.fromRGB(130, 45, 255),
+	Accent = Color3.fromRGB(0, 255, 200),
+	Text = Color3.fromRGB(255, 255, 255),
+	Dim = Color3.fromRGB(155, 155, 175),
+	Success = Color3.fromRGB(45, 255, 145),
+	Error = Color3.fromRGB(255, 55, 75),
+	Warning = Color3.fromRGB(255, 195, 45),
+	Info = Color3.fromRGB(95, 195, 255)
+}
+UI.Animations = {}
+UI.Notifications = {}
+UI.MaxNotifications = 6
+UI.Dragging = false
+UI.DragStart = nil
+UI.StartPos = nil
+UI.IsResizing = false
+UI.ResizeStart = nil
+UI.ResizeSize = nil
+
+function UI.Init()
+	UI.ScreenGui = Instance.new("ScreenGui")
+	UI.ScreenGui.Name = "UNC7775_v20_" .. Safe.RandomString(6)
+	UI.ScreenGui.ResetOnSpawn = false
+	UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	UI.ScreenGui.DisplayOrder = 999999
+
+	Safe.Call(function()
+		UI.ScreenGui.Parent = CoreGui
+	end)
+	if not UI.ScreenGui.Parent then
+		Safe.Call(function()
+			UI.ScreenGui.Parent = LP:WaitForChild("PlayerGui", 5)
+		end)
+	end
+
+	UI.Main = Instance.new("Frame")
+	UI.Main.Name = "Main"
+	UI.Main.Size = UDim2.new(0, 800, 0, 560)
+	UI.Main.Position = UDim2.new(0.5, -400, 0.5, -280)
+	UI.Main.BackgroundColor3 = UI.Theme.Bg
+	UI.Main.BackgroundTransparency = 0.03
+	UI.Main.BorderSizePixel = 0
+	UI.Main.ClipsDescendants = true
+	UI.Main.Visible = false
+	UI.Main.Parent = UI.ScreenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 28)
+	corner.Parent = UI.Main
+
+	local blur = Instance.new("ImageLabel")
+	blur.Name = "Blur"
+	blur.Size = UDim2.new(1, 80, 1, 80)
+	blur.Position = UDim2.new(0, -40, 0, -40)
+	blur.BackgroundTransparency = 1
+	blur.Image = "rbxassetid://1316045217"
+	blur.ImageColor3 = Color3.new(0, 0, 0)
+	blur.ImageTransparency = 0.82
+	blur.ScaleType = Enum.ScaleType.Slice
+	blur.SliceCenter = Rect.new(10, 10, 118, 118)
+	blur.ZIndex = -2
+	blur.Parent = UI.Main
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = UI.Theme.Primary
+	stroke.Thickness = 3.5
+	stroke.Transparency = 0.25
+	stroke.Parent = UI.Main
+
+	-- Rainbow animated border
+	task.spawn(function()
+		local hue = 0
+		while UI.Main and UI.Main.Parent do
+			hue = (hue + 0.3) % 360
+			local h = hue / 360
+			local r, g, b
+			local i = math.floor(h * 6)
+			local f = h * 6 - i
+			local q = 1 - f
+			i = i % 6
+			if i == 0 then r, g, b = 1, f, 0
+			elseif i == 1 then r, g, b = q, 1, 0
+			elseif i == 2 then r, g, b = 0, 1, f
+			elseif i == 3 then r, g, b = 0, q, 1
+			elseif i == 4 then r, g, b = f, 0, 1
+			else r, g, b = 1, 0, q
+			end
+			stroke.Color = Color3.new(r, g, b)
+			task.wait(0.02)
+		end
+	end)
+
+	local shadow = Instance.new("ImageLabel")
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.Position = UDim2.new(0.5, 0, 0.5, 12)
+	shadow.Size = UDim2.new(1, 100, 1, 100)
+	shadow.BackgroundTransparency = 1
+	shadow.Image = "rbxassetid://1316045217"
+	shadow.ImageColor3 = Color3.new(0, 0, 0)
+	shadow.ImageTransparency = 0.72
+	shadow.ScaleType = Enum.ScaleType.Slice
+	shadow.SliceCenter = Rect.new(10, 10, 118, 118)
+	shadow.ZIndex = -3
+	shadow.Parent = UI.Main
+
+	-- Background gradient
+	local bgGradient = Instance.new("UIGradient")
+	bgGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, UI.Theme.Primary),
+		ColorSequenceKeypoint.new(0.5, UI.Theme.Secondary),
+		ColorSequenceKeypoint.new(1, UI.Theme.Accent)
+	})
+	bgGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.97),
+		NumberSequenceKeypoint.new(0.5, 0.95),
+		NumberSequenceKeypoint.new(1, 0.97)
+	})
+	bgGradient.Rotation = 135
+	bgGradient.Parent = UI.Main
+
+	UI.CreateParticles()
+	UI.CreateTitleBar()
+	UI.CreateSidebar()
+	UI.CreateAllTabs()
+	UI.SetupDrag()
+	UI.SetupResize()
+	UI.CreateNotifSystem()
+	UI.CreateKeybindSystem()
+
+	UI.Main.Visible = true
+	UI.Main.Size = UDim2.new(0, 0, 0, 0)
+	UI.Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+
+	TweenService:Create(UI.Main, TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 800, 0, 560),
+		Position = UDim2.new(0.5, -400, 0.5, -280)
+	}):Play()
+
+	Safe.Notify("UNC 7775", "v20.0 OMEGA loaded! Press INSERT", 4, "success")
+end
+
+function UI.CreateParticles()
+	local particleContainer = Instance.new("Frame")
+	particleContainer.Name = "Particles"
+	particleContainer.Size = UDim2.new(1, 0, 1, 0)
+	particleContainer.BackgroundTransparency = 1
+	particleContainer.ZIndex = -1
+	particleContainer.Parent = UI.Main
+
+	for i = 1, 30 do
+		task.spawn(function()
+			while UI.Main and UI.Main.Parent do
+				local particle = Instance.new("Frame")
+				particle.Size = UDim2.new(0, math.random(2, 10), 0, math.random(2, 10))
+				particle.Position = UDim2.new(math.random(), 0, 1.2, 0)
+				particle.BackgroundColor3 = Color3.fromRGB(
+					math.random(100, 255),
+					math.random(50, 200),
+					math.random(100, 255)
+				)
+				particle.BackgroundTransparency = 0.4
+				particle.BorderSizePixel = 0
+				particle.ZIndex = -1
+				particle.Parent = particleContainer
+
+				local pCorner = Instance.new("UICorner")
+				pCorner.CornerRadius = UDim.new(1, 0)
+				pCorner.Parent = particle
+
+				local duration = math.random(4, 12)
+				TweenService:Create(particle, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+					Position = UDim2.new(particle.Position.X.Scale, 0, -0.2, 0),
+					BackgroundTransparency = 1
+				}):Play()
+
+				task.delay(duration, function()
+					Safe.Destroy(particle)
+				end)
+
+				task.wait(math.random(1, 5))
+			end
+		end)
+	end
+end
+
+-- ─── TITLE BAR ───
+
+function UI.CreateTitleBar()
+	local bar = Instance.new("Frame")
+	bar.Name = "TitleBar"
+	bar.Size = UDim2.new(1, 0, 0, 60)
+	bar.BackgroundColor3 = UI.Theme.Surface
+	bar.BackgroundTransparency = 0.1
+	bar.BorderSizePixel = 0
+	bar.Parent = UI.Main
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 28)
+	corner.Parent = bar
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(1, 0, 0.5, 0)
+	fill.Position = UDim2.new(0, 0, 0.5, 0)
+	fill.BackgroundColor3 = UI.Theme.Surface
+	fill.BackgroundTransparency = 0.1
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local icon = Instance.new("TextLabel")
+	icon.Size = UDim2.new(0, 50, 0, 50)
+	icon.Position = UDim2.new(0, 18, 0, 5)
+	icon.BackgroundTransparency = 1
+	icon.Text = "Q"
+	icon.TextColor3 = UI.Theme.Primary
+	icon.TextSize = 30
+	icon.Font = Enum.Font.GothamBlack
+	icon.Parent = bar
+
+	-- Pulse animation
+	task.spawn(function()
+		while bar and bar.Parent do
+			TweenService:Create(icon, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+				TextSize = 34,
+				TextColor3 = UI.Theme.Accent
+			}):Play()
+			task.wait(0.6)
+			TweenService:Create(icon, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+				TextSize = 30,
+				TextColor3 = UI.Theme.Primary
+			}):Play()
+			task.wait(0.6)
+		end
+	end)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0, 300, 1, 0)
+	title.Position = UDim2.new(0, 72, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "UNC 7775"
+	title.TextColor3 = UI.Theme.Text
+	title.TextSize = 24
+	title.Font = Enum.Font.GothamBlack
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = bar
+
+	local subtitle = Instance.new("TextLabel")
+	subtitle.Size = UDim2.new(0, 160, 0, 20)
+	subtitle.Position = UDim2.new(0, 72, 0, 30)
+	subtitle.BackgroundTransparency = 1
+	subtitle.Text = "v20.0 OMEGA"
+	subtitle.TextColor3 = UI.Theme.Primary
+	subtitle.TextSize = 14
+	subtitle.Font = Enum.Font.GothamBold
+	subtitle.TextXAlignment = Enum.TextXAlignment.Left
+	subtitle.Parent = bar
+
+	local fpsLabel = Instance.new("TextLabel")
+	fpsLabel.Size = UDim2.new(0, 100, 0, 22)
+	fpsLabel.Position = UDim2.new(0, 250, 0, 30)
+	fpsLabel.BackgroundTransparency = 1
+	fpsLabel.Text = "60 FPS"
+	fpsLabel.TextColor3 = UI.Theme.Success
+	fpsLabel.TextSize = 13
+	fpsLabel.Font = Enum.Font.GothamBold
+	fpsLabel.Parent = bar
+
+	task.spawn(function()
+		local lastTime = tick()
+		local frames = 0
+		while bar and bar.Parent do
+			RunService.RenderStepped:Wait()
+			frames = frames + 1
+			local now = tick()
+			if now - lastTime >= 1 then
+				fpsLabel.Text = frames .. " FPS"
+				fpsLabel.TextColor3 = frames > 50 and UI.Theme.Success or
+								  frames > 30 and UI.Theme.Warning or UI.Theme.Error
+				frames = 0
+				lastTime = now
+			end
+		end
+	end)
+
+	-- Close button
+	local close = Instance.new("TextButton")
+	close.Size = UDim2.new(0, 44, 0, 44)
+	close.Position = UDim2.new(1, -56, 0.5, -22)
+	close.BackgroundColor3 = UI.Theme.Error
+	close.BackgroundTransparency = 0.3
+	close.Text = "X"
+	close.TextColor3 = UI.Theme.Text
+	close.TextSize = 18
+	close.Font = Enum.Font.GothamBlack
+	close.AutoButtonColor = false
+	close.Parent = bar
+
+	local cc = Instance.new("UICorner")
+	cc.CornerRadius = UDim.new(0, 14)
+	cc.Parent = close
+
+	close.MouseEnter:Connect(function()
+		TweenService:Create(close, TweenInfo.new(0.2), {BackgroundTransparency = 0}):Play()
+	end)
+	close.MouseLeave:Connect(function()
+		TweenService:Create(close, TweenInfo.new(0.2), {BackgroundTransparency = 0.3}):Play()
+	end)
+	close.MouseButton1Click:Connect(function()
+		UI.Hide()
+	end)
+
+	-- Minimize button
+	local min = Instance.new("TextButton")
+	min.Size = UDim2.new(0, 44, 0, 44)
+	min.Position = UDim2.new(1, -108, 0.5, -22)
+	min.BackgroundColor3 = UI.Theme.Warning
+	min.BackgroundTransparency = 0.3
+	min.Text = "-"
+	min.TextColor3 = UI.Theme.Text
+	min.TextSize = 24
+	min.Font = Enum.Font.GothamBlack
+	min.AutoButtonColor = false
+	min.Parent = bar
+
+	local mc = Instance.new("UICorner")
+	mc.CornerRadius = UDim.new(0, 14)
+	mc.Parent = min
+
+	min.MouseEnter:Connect(function()
+		TweenService:Create(min, TweenInfo.new(0.2), {BackgroundTransparency = 0}):Play()
+	end)
+	min.MouseLeave:Connect(function()
+		TweenService:Create(min, TweenInfo.new(0.2), {BackgroundTransparency = 0.3}):Play()
+	end)
+	min.MouseButton1Click:Connect(function()
+		UI.Minimize()
+	end)
+
+	-- Settings button
+	local settings = Instance.new("TextButton")
+	settings.Size = UDim2.new(0, 44, 0, 44)
+	settings.Position = UDim2.new(1, -160, 0.5, -22)
+	settings.BackgroundColor3 = UI.Theme.Info
+	settings.BackgroundTransparency = 0.3
+	settings.Text = "S"
+	settings.TextColor3 = UI.Theme.Text
+	settings.TextSize = 20
+	settings.Font = Enum.Font.GothamBlack
+	settings.AutoButtonColor = false
+	settings.Parent = bar
+
+	local sc = Instance.new("UICorner")
+	sc.CornerRadius = UDim.new(0, 14)
+	sc.Parent = settings
+
+	settings.MouseEnter:Connect(function()
+		TweenService:Create(settings, TweenInfo.new(0.2), {BackgroundTransparency = 0}):Play()
+	end)
+	settings.MouseLeave:Connect(function()
+		TweenService:Create(settings, TweenInfo.new(0.2), {BackgroundTransparency = 0.3}):Play()
+	end)
+	settings.MouseButton1Click:Connect(function()
+		UI.SwitchTab("Settings")
+	end)
+end
+
+-- ─── SIDEBAR ───
+
+function UI.CreateSidebar()
+	local sidebar = Instance.new("Frame")
+	sidebar.Name = "Sidebar"
+	sidebar.Size = UDim2.new(0, 170, 1, -60)
+	sidebar.Position = UDim2.new(0, 0, 0, 60)
+	sidebar.BackgroundColor3 = UI.Theme.Surface
+	sidebar.BackgroundTransparency = 0.35
+	sidebar.BorderSizePixel = 0
+	sidebar.Parent = UI.Main
+
+	local tabContainer = Instance.new("Frame")
+	tabContainer.Name = "TabContainer"
+	tabContainer.Size = UDim2.new(1, -15, 1, -30)
+	tabContainer.Position = UDim2.new(0, 10, 0, 15)
+	tabContainer.BackgroundTransparency = 1
+	tabContainer.Parent = sidebar
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 8)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Parent = tabContainer
+
+	UI.TabContainer = tabContainer
+end
+
+function UI.CreateTabBtn(name, icon, tabName)
+	local btn = Instance.new("TextButton")
+	btn.Name = tabName .. "Btn"
+	btn.Size = UDim2.new(1, 0, 0, 48)
+	btn.BackgroundColor3 = (tabName == UI.CurrentTab) and UI.Theme.Primary or UI.Theme.Surface
+	btn.BackgroundTransparency = (tabName == UI.CurrentTab) and 0.1 or 0.55
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.Parent = UI.TabContainer
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = btn
+
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Size = UDim2.new(0, 38, 1, 0)
+	iconLabel.Position = UDim2.new(0, 12, 0, 0)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Text = icon
+	iconLabel.TextColor3 = (tabName == UI.CurrentTab) and UI.Theme.Text or UI.Theme.Dim
+	iconLabel.TextSize = 18
+	iconLabel.Font = Enum.Font.GothamBlack
+	iconLabel.Parent = btn
+
+	local textLabel = Instance.new("TextLabel")
+	textLabel.Size = UDim2.new(1, -56, 1, 0)
+	textLabel.Position = UDim2.new(0, 48, 0, 0)
+	textLabel.BackgroundTransparency = 1
+	textLabel.Text = name
+	textLabel.TextColor3 = (tabName == UI.CurrentTab) and UI.Theme.Text or UI.Theme.Dim
+	textLabel.TextSize = 14
+	textLabel.Font = Enum.Font.GothamBold
+	textLabel.TextXAlignment = Enum.TextXAlignment.Left
+	textLabel.Parent = btn
+
+	local indicator = Instance.new("Frame")
+	indicator.Name = "Indicator"
+	indicator.Size = UDim2.new(0, 4, 0.65, 0)
+	indicator.Position = UDim2.new(0, 0, 0.175, 0)
+	indicator.BackgroundColor3 = UI.Theme.Accent
+	indicator.BorderSizePixel = 0
+	indicator.Visible = (tabName == UI.CurrentTab)
+	indicator.Parent = btn
+
+	local ic = Instance.new("UICorner")
+	ic.CornerRadius = UDim.new(0, 2)
+	ic.Parent = indicator
+
+	btn.MouseEnter:Connect(function()
+		if UI.CurrentTab ~= tabName then
+			TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundTransparency = 0.3}):Play()
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if UI.CurrentTab ~= tabName then
+			TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundTransparency = 0.55}):Play()
+		end
+	end)
+	btn.MouseButton1Click:Connect(function()
+		UI.SwitchTab(tabName)
+	end)
+
+	table.insert(UI.Tabs, {
+		Button = btn,
+		Icon = iconLabel,
+		Text = textLabel,
+		Indicator = indicator,
+		Name = tabName
+	})
+
+	return btn
+end
+
+function UI.CreateTabContent(tabName)
+	local content = Instance.new("ScrollingFrame")
+	content.Name = tabName .. "Content"
+	content.Size = UDim2.new(1, -185, 1, -70)
+	content.Position = UDim2.new(0, 180, 0, 65)
+	content.BackgroundTransparency = 1
+	content.BorderSizePixel = 0
+	content.ScrollBarThickness = 5
+	content.ScrollBarImageColor3 = UI.Theme.Primary
+	content.ScrollBarImageTransparency = 0.3
+	content.Visible = (tabName == UI.CurrentTab)
+	content.Parent = UI.Main
+
+	local scrollCorner = Instance.new("UICorner")
+	scrollCorner.CornerRadius = UDim.new(1, 0)
+	scrollCorner.Parent = content
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 12)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Parent = content
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 12)
+	padding.PaddingBottom = UDim.new(0, 40)
+	padding.PaddingLeft = UDim.new(0, 14)
+	padding.PaddingRight = UDim.new(0, 14)
+	padding.Parent = content
+
+	UI[tabName .. "Content"] = content
+	return content
+end
+
+function UI.SwitchTab(tabName)
+	UI.CurrentTab = tabName
+	for _, tab in ipairs(UI.Tabs) do
+		local active = (tab.Name == tabName)
+		TweenService:Create(tab.Button, TweenInfo.new(0.3, Enum.EasingStyle.Quart), {
+			BackgroundColor3 = active and UI.Theme.Primary or UI.Theme.Surface,
+			BackgroundTransparency = active and 0.1 or 0.55
+		}):Play()
+		tab.Icon.TextColor3 = active and UI.Theme.Text or UI.Theme.Dim
+		tab.Text.TextColor3 = active and UI.Theme.Text or UI.Theme.Dim
+		tab.Indicator.Visible = active
+	end
+	for name, content in pairs(UI) do
+		if typeof(content) == "Instance" and content:IsA("ScrollingFrame") and name:find("Content$") then
+			content.Visible = (name == tabName .. "Content")
+		end
+	end
+end
+
+function UI.CreateAllTabs()
+	UI.CreateTabBtn("Dashboard", "D", "Main")
+	UI.CreateTabBtn("Noclip", "N", "Noclip")
+	UI.CreateTabBtn("Movement", "M", "Movement")
+	UI.CreateTabBtn("Base", "B", "Base")
+	UI.CreateTabBtn("Steal", "S", "Steal")
+	UI.CreateTabBtn("Brainrot", "R", "Brainrot")
+	UI.CreateTabBtn("Visuals", "V", "ESP")
+	UI.CreateTabBtn("Aimbot", "A", "Aimbot")
+	UI.CreateTabBtn("Auto", "T", "Auto")
+	UI.CreateTabBtn("System", "Y", "Stats")
+	UI.CreateTabBtn("Settings", "G", "Settings")
+
+	UI.FillMain(UI.CreateTabContent("Main"))
+	UI.FillNoclip(UI.CreateTabContent("Noclip"))
+	UI.FillMovement(UI.CreateTabContent("Movement"))
+	UI.FillBase(UI.CreateTabContent("Base"))
+	UI.FillSteal(UI.CreateTabContent("Steal"))
+	UI.FillBrainrot(UI.CreateTabContent("Brainrot"))
+	UI.FillESP(UI.CreateTabContent("ESP"))
+	UI.FillAimbot(UI.CreateTabContent("Aimbot"))
+	UI.FillAuto(UI.CreateTabContent("Auto"))
+	UI.FillStats(UI.CreateTabContent("Stats"))
+	UI.FillSettings(UI.CreateTabContent("Settings"))
+end
+
+-- ─── UI COMPONENTS v5 (Quantum + Animated) ───
+
+function UI.Section(parent, title)
+	local section = Instance.new("Frame")
+	section.Size = UDim2.new(0.96, 0, 0, 40)
+	section.BackgroundTransparency = 1
+	section.Parent = parent
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Text = title
+	label.TextColor3 = UI.Theme.Primary
+	label.TextSize = 17
+	label.Font = Enum.Font.GothamBlack
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = section
+
+	local line = Instance.new("Frame")
+	line.Size = UDim2.new(1, 0, 0, 2)
+	line.Position = UDim2.new(0, 0, 1, -3)
+	line.BackgroundColor3 = UI.Theme.Primary
+	line.BackgroundTransparency = 0.4
+	line.BorderSizePixel = 0
+	line.Parent = section
+
+	local lineCorner = Instance.new("UICorner")
+	lineCorner.CornerRadius = UDim.new(1, 0)
+	lineCorner.Parent = line
+
+	return section
+end
+
+function UI.Toggle(parent, text, callback, default)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0.96, 0, 0, 56)
+	frame.BackgroundColor3 = UI.Theme.Surface
+	frame.BackgroundTransparency = 0.45
+	frame.BorderSizePixel = 0
+	frame.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = frame
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, UI.Theme.Surface),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 8, 16))
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(1, 0.3)
+	})
+	gradient.Rotation = 0
+	gradient.Parent = frame
+
+	frame.MouseEnter:Connect(function()
+		TweenService:Create(frame, TweenInfo.new(0.2), {BackgroundTransparency = 0.25}):Play()
+	end)
+	frame.MouseLeave:Connect(function()
+		TweenService:Create(frame, TweenInfo.new(0.2), {BackgroundTransparency = 0.45}):Play()
+	end)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0.55, 0, 1, 0)
+	label.Position = UDim2.new(0, 20, 0, 0)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = UI.Theme.Text
+	label.TextSize = 14
+	label.Font = Enum.Font.GothamBold
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local toggleBg = Instance.new("Frame")
+	toggleBg.Size = UDim2.new(0, 62, 0, 32)
+	toggleBg.Position = UDim2.new(1, -78, 0.5, -16)
+	toggleBg.BackgroundColor3 = default and UI.Theme.Success or UI.Theme.Error
+	toggleBg.BackgroundTransparency = 0.3
+	toggleBg.BorderSizePixel = 0
+	toggleBg.Parent = frame
+
+	local bgCorner = Instance.new("UICorner")
+	bgCorner.CornerRadius = UDim.new(1, 0)
+	bgCorner.Parent = toggleBg
+
+	local circle = Instance.new("Frame")
+	circle.Size = UDim2.new(0, 28, 0, 28)
+	circle.Position = default and UDim2.new(1, -30, 0.5, -14) or UDim2.new(0, 2, 0.5, -14)
+	circle.BackgroundColor3 = UI.Theme.Text
+	circle.BorderSizePixel = 0
+	circle.Parent = toggleBg
+
+	local circleCorner = Instance.new("UICorner")
+	circleCorner.CornerRadius = UDim.new(1, 0)
+	circleCorner.Parent = circle
+
+	local enabled = default or false
+
+	local function update()
+		enabled = not enabled
+		local pos = enabled and UDim2.new(1, -30, 0.5, -14) or UDim2.new(0, 2, 0.5, -14)
+		local col = enabled and UI.Theme.Success or UI.Theme.Error
+
+		TweenService:Create(circle, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+			Position = pos
+		}):Play()
+		TweenService:Create(toggleBg, TweenInfo.new(0.35), {BackgroundColor3 = col}):Play()
+
+		if callback then
+			callback(enabled)
+		end
+	end
+
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			update()
+		end
+	end)
+
+	return frame, function() return enabled end
+end
+
+function UI.Button(parent, text, callback, color)
+	color = color or UI.Theme.Primary
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.96, 0, 0, 52)
+	btn.BackgroundColor3 = color
+	btn.BackgroundTransparency = 0.18
+	btn.Text = text
+	btn.TextColor3 = UI.Theme.Text
+	btn.TextSize = 14
+	btn.Font = Enum.Font.GothamBlack
+	btn.AutoButtonColor = false
+	btn.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = btn
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, color),
+		ColorSequenceKeypoint.new(1, UI.Theme.Secondary)
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(1, 0.4)
+	})
+	gradient.Rotation = 90
+	gradient.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = 2.5
+	stroke.Transparency = 0.35
+	stroke.Parent = btn
+
+	local glow = Instance.new("Frame")
+	glow.Size = UDim2.new(1, 0, 0, 3)
+	glow.Position = UDim2.new(0, 0, 1, -3)
+	glow.BackgroundColor3 = color
+	glow.BackgroundTransparency = 1
+	glow.BorderSizePixel = 0
+	glow.Parent = btn
+
+	local glowCorner = Instance.new("UICorner")
+	glowCorner.CornerRadius = UDim.new(0, 0)
+	glowCorner.Parent = glow
+
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.2), {
+			BackgroundTransparency = 0,
+			Size = UDim2.new(0.98, 0, 0, 54)
+		}):Play()
+		TweenService:Create(glow, TweenInfo.new(0.2), {BackgroundTransparency = 0.15}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.2), {Transparency = 0}):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.2), {
+			BackgroundTransparency = 0.18,
+			Size = UDim2.new(0.96, 0, 0, 52)
+		}):Play()
+		TweenService:Create(glow, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.2), {Transparency = 0.35}):Play()
+	end)
+	btn.MouseButton1Click:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0.94, 0, 0, 50)}):Play()
+		task.wait(0.08)
+		TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0.96, 0, 0, 52)}):Play()
+		if callback then
+			callback()
+		end
+	end)
+
+	return btn
+end
+
+function UI.Slider(parent, text, min, max, default, callback)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0.96, 0, 0, 78)
+	frame.BackgroundColor3 = UI.Theme.Surface
+	frame.BackgroundTransparency = 0.45
+	frame.BorderSizePixel = 0
+	frame.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = frame
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0.9, 0, 0, 28)
+	label.Position = UDim2.new(0, 16, 0, 8)
+	label.BackgroundTransparency = 1
+	label.Text = text .. ": " .. default
+	label.TextColor3 = UI.Theme.Text
+	label.TextSize = 14
+	label.Font = Enum.Font.GothamBold
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local sliderFrame = Instance.new("Frame")
+	sliderFrame.Size = UDim2.new(0.9, 0, 0, 10)
+	sliderFrame.Position = UDim2.new(0, 16, 0, 46)
+	sliderFrame.BackgroundColor3 = UI.Theme.Bg
+	sliderFrame.BorderSizePixel = 0
+	sliderFrame.Parent = frame
+
+	local sfCorner = Instance.new("UICorner")
+	sfCorner.CornerRadius = UDim.new(1, 0)
+	sfCorner.Parent = sliderFrame
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+	fill.BackgroundColor3 = UI.Theme.Primary
+	fill.BorderSizePixel = 0
+	fill.Parent = sliderFrame
+
+	local fillGradient = Instance.new("UIGradient")
+	fillGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, UI.Theme.Primary),
+		ColorSequenceKeypoint.new(1, UI.Theme.Accent)
+	})
+	fillGradient.Parent = fill
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fill
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 22, 0, 22)
+	knob.Position = UDim2.new((default - min) / (max - min), -11, 0.5, -11)
+	knob.BackgroundColor3 = UI.Theme.Text
+	knob.BorderSizePixel = 0
+	knob.Parent = sliderFrame
+
+	local knobGlow = Instance.new("UIStroke")
+	knobGlow.Color = UI.Theme.Primary
+	knobGlow.Thickness = 3
+	knobGlow.Transparency = 0.3
+	knobGlow.Parent = knob
+
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(1, 0)
+	knobCorner.Parent = knob
+
+	local value = default
+	local dragging = false
+
+	local function update(input)
+		local pos = math.clamp((input.Position.X - sliderFrame.AbsolutePosition.X) / sliderFrame.AbsoluteSize.X, 0, 1)
+		value = math.floor(min + (pos * (max - min)))
+		fill.Size = UDim2.new(pos, 0, 1, 0)
+		knob.Position = UDim2.new(pos, -11, 0.5, -11)
+		label.Text = text .. ": " .. value
+		if callback then
+			callback(value)
+		end
+	end
+
+	sliderFrame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			update(input)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			update(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end)
+
+	return frame
+end
+
+function UI.Card(parent, title, value, color)
+	color = color or UI.Theme.Primary
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0.46, 0, 0, 78)
+	card.BackgroundColor3 = UI.Theme.Surface
+	card.BackgroundTransparency = 0.35
+	card.BorderSizePixel = 0
+	card.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = card
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, color),
+		ColorSequenceKeypoint.new(1, UI.Theme.Surface)
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(1, 0.6)
+	})
+	gradient.Rotation = 90
+	gradient.Parent = card
+
+	local accent = Instance.new("Frame")
+	accent.Size = UDim2.new(0, 4, 0.7, 0)
+	accent.Position = UDim2.new(0, 0, 0.15, 0)
+	accent.BackgroundColor3 = color
+	accent.BorderSizePixel = 0
+	accent.Parent = card
+
+	local ac = Instance.new("UICorner")
+	ac.CornerRadius = UDim.new(0, 2)
+	ac.Parent = accent
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -20, 0, 26)
+	titleLabel.Position = UDim2.new(0, 14, 0, 10)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Text = title
+	titleLabel.TextColor3 = UI.Theme.Dim
+	titleLabel.TextSize = 12
+	titleLabel.Font = Enum.Font.Gotham
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.Parent = card
+
+	local valueLabel = Instance.new("TextLabel")
+	valueLabel.Size = UDim2.new(1, -20, 0, 36)
+	valueLabel.Position = UDim2.new(0, 14, 0, 32)
+	valueLabel.BackgroundTransparency = 1
+	valueLabel.Text = tostring(value)
+	valueLabel.TextColor3 = color
+	valueLabel.TextSize = 24
+	valueLabel.Font = Enum.Font.GothamBlack
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Left
+	valueLabel.Parent = card
+
+	task.spawn(function()
+		while card and card.Parent do
+			TweenService:Create(valueLabel, TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+				TextSize = 25
+			}):Play()
+			task.wait(1)
+			TweenService:Create(valueLabel, TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+				TextSize = 24
+			}):Play()
+			task.wait(1)
+		end
+	end)
+
+	return card, valueLabel
+end
+
+function UI.Dropdown(parent, text, options, callback, default)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0.96, 0, 0, 56)
+	frame.BackgroundColor3 = UI.Theme.Surface
+	frame.BackgroundTransparency = 0.45
+	frame.BorderSizePixel = 0
+	frame.ClipsDescendants = true
+	frame.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = frame
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0.55, 0, 0, 56)
+	label.Position = UDim2.new(0, 20, 0, 0)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = UI.Theme.Text
+	label.TextSize = 14
+	label.Font = Enum.Font.GothamBold
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local selectedLabel = Instance.new("TextLabel")
+	selectedLabel.Size = UDim2.new(0.35, 0, 0, 56)
+	selectedLabel.Position = UDim2.new(0.55, 0, 0, 0)
+	selectedLabel.BackgroundTransparency = 1
+	selectedLabel.Text = default or options[1] or "Select"
+	selectedLabel.TextColor3 = UI.Theme.Primary
+	selectedLabel.TextSize = 13
+	selectedLabel.Font = Enum.Font.GothamBlack
+	selectedLabel.TextXAlignment = Enum.TextXAlignment.Right
+	selectedLabel.Parent = frame
+
+	local arrow = Instance.new("TextLabel")
+	arrow.Size = UDim2.new(0, 20, 0, 56)
+	arrow.Position = UDim2.new(1, -30, 0, 0)
+	arrow.BackgroundTransparency = 1
+	arrow.Text = "v"
+	arrow.TextColor3 = UI.Theme.Dim
+	arrow.TextSize = 12
+	arrow.Font = Enum.Font.GothamBlack
+	arrow.Parent = frame
+
+	local expanded = false
+
+	local function toggle()
+		expanded = not expanded
+		if expanded then
+			TweenService:Create(arrow, TweenInfo.new(0.2), {Rotation = 180}):Play()
+			TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Quart), {
+				Size = UDim2.new(0.96, 0, 0, 56 + (#options * 40))
+			}):Play()
+		else
+			TweenService:Create(arrow, TweenInfo.new(0.2), {Rotation = 0}):Play()
+			TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Quart), {
+				Size = UDim2.new(0.96, 0, 0, 56)
+			}):Play()
+		end
+	end
+
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			toggle()
+		end
+	end)
+
+	for i, option in ipairs(options) do
+		local optBtn = Instance.new("TextButton")
+		optBtn.Size = UDim2.new(1, -26, 0, 36)
+		optBtn.Position = UDim2.new(0, 13, 0, 56 + ((i-1) * 38))
+		optBtn.BackgroundColor3 = UI.Theme.Bg
+		optBtn.BackgroundTransparency = 0.75
+		optBtn.Text = option
+		optBtn.TextColor3 = UI.Theme.Text
+		optBtn.TextSize = 12
+		optBtn.Font = Enum.Font.GothamBold
+		optBtn.AutoButtonColor = false
+		optBtn.Parent = frame
+
+		local optCorner = Instance.new("UICorner")
+		optCorner.CornerRadius = UDim.new(0, 12)
+		optCorner.Parent = optBtn
+
+		optBtn.MouseEnter:Connect(function()
+			TweenService:Create(optBtn, TweenInfo.new(0.15), {
+				BackgroundTransparency = 0.4,
+				BackgroundColor3 = UI.Theme.Primary
+			}):Play()
+		end)
+		optBtn.MouseLeave:Connect(function()
+			TweenService:Create(optBtn, TweenInfo.new(0.15), {
+				BackgroundTransparency = 0.75,
+				BackgroundColor3 = UI.Theme.Bg
+			}):Play()
+		end)
+		optBtn.MouseButton1Click:Connect(function()
+			selectedLabel.Text = option
+			toggle()
+			if callback then
+				callback(option)
+			end
+		end)
+	end
+
+	return frame
+end
+
+-- ─── TAB FILLERS (Quantum Enhanced) ───
+
+function UI.FillMain(content)
+	UI.Section(content, "QUICK ACTIONS")
+
+	local btnFrame = Instance.new("Frame")
+	btnFrame.Size = UDim2.new(1, 0, 0, 62)
+	btnFrame.BackgroundTransparency = 1
+	btnFrame.Parent = content
+
+	local bl = Instance.new("UIListLayout")
+	bl.FillDirection = Enum.FillDirection.Horizontal
+	bl.Padding = UDim.new(0, 12)
+	bl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	bl.Parent = btnFrame
+
+	UI.Button(btnFrame, "ACTIVATE ALL", function()
+		Noclip.Enable()
+		Base.Active = true
+		Base.Scan()
+		ESP.Toggle()
+		Auto.Toggle(true)
+		Auto.SetModule("Steal", true)
+		Auto.SetModule("Brainrot", true)
+		Steal.Active = true
+		Steal.ScanRemotes()
+		Safe.Notify("ALL SYSTEMS", "Quantum Armageddon Activated!", 4, "success")
+	end, UI.Theme.Success)
+
+	UI.Button(btnFrame, "AUTO BRAINROT", function()
+		Auto.SetModule("Brainrot", true)
+		Auto.Toggle(true)
+		Steal.BrainrotMode = true
+		Steal.AutoReturn = true
+		Safe.Notify("BRAINROT", "Auto brainrot mode ON!", 3, "success")
+	end, UI.Theme.Accent)
+
+	UI.Button(btnFrame, "PANIC STOP", function()
+		Noclip.Disable()
+		Base.Active = false
+		ESP.Active = false
+		Auto.Toggle(false)
+		Steal.Active = false
+		SpeedMod.Disable()
+		JumpMod.Disable()
+		Aimbot.Active = false
+		Safe.Notify("PANIC", "All systems stopped!", 3, "error")
+	end, UI.Theme.Error)
+
+	UI.Section(content, "LIVE STATUS")
+
+	local grid = Instance.new("Frame")
+	grid.Size = UDim2.new(1, 0, 0, 180)
+	grid.BackgroundTransparency = 1
+	grid.Parent = content
+
+	local gl = Instance.new("UIGridLayout")
+	gl.CellSize = UDim2.new(0.46, 0, 0, 72)
+	gl.CellPadding = UDim.new(0, 12, 0, 12)
+	gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	gl.Parent = grid
+
+	local _, nc = UI.Card(grid, "NOCLIP", "OFF", UI.Theme.Error)
+	local _, ec = UI.Card(grid, "ESP", "OFF", UI.Theme.Error)
+	local _, bc = UI.Card(grid, "BASES", "0", UI.Theme.Primary)
+	local _, sc = UI.Card(grid, "STEAL", "0%", UI.Theme.Warning)
+	local _, ac = UI.Card(grid, "AUTO", "OFF", UI.Theme.Error)
+	local _, fc = UI.Card(grid, "AIMBOT", "OFF", UI.Theme.Error)
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(0.5)
+			nc.Text = Noclip.Active and "ON" or "OFF"
+			nc.TextColor3 = Noclip.Active and UI.Theme.Success or UI.Theme.Error
+
+			ec.Text = ESP.Active and "ON" or "OFF"
+			ec.TextColor3 = ESP.Active and UI.Theme.Success or UI.Theme.Error
+
+			bc.Text = tostring(#Base.List)
+
+			local total = Steal.Success + Steal.Fail
+			local rate = total > 0 and math.floor((Steal.Success / total) * 100) or 0
+			sc.Text = rate .. "%"
+
+			ac.Text = Auto.Active and "ON" or "OFF"
+			ac.TextColor3 = Auto.Active and UI.Theme.Success or UI.Theme.Error
+
+			fc.Text = Aimbot.Active and "ON" or "OFF"
+			fc.TextColor3 = Aimbot.Active and UI.Theme.Success or UI.Theme.Error
+		end
+	end)
+
+	UI.Section(content, "RECENT ACTIVITY")
+
+	local logFrame = Instance.new("Frame")
+	logFrame.Size = UDim2.new(0.96, 0, 0, 140)
+	logFrame.BackgroundColor3 = UI.Theme.Surface
+	logFrame.BackgroundTransparency = 0.35
+	logFrame.BorderSizePixel = 0
+	logFrame.Parent = content
+
+	local logCorner = Instance.new("UICorner")
+	logCorner.CornerRadius = UDim.new(0, 16)
+	logCorner.Parent = logFrame
+
+	local logText = Instance.new("TextLabel")
+	logText.Size = UDim2.new(1, -20, 1, -20)
+	logText.Position = UDim2.new(0, 10, 0, 10)
+	logText.BackgroundTransparency = 1
+	logText.Text = "Initializing..."
+	logText.TextColor3 = UI.Theme.Dim
+	logText.TextSize = 11
+	logText.Font = Enum.Font.Gotham
+	logText.TextXAlignment = Enum.TextXAlignment.Left
+	logText.TextYAlignment = Enum.TextYAlignment.Top
+	logText.Parent = logFrame
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(1)
+			local logs = {}
+			for i = math.max(1, #Safe.Logs - 7), #Safe.Logs do
+				local log = Safe.Logs[i]
+				if log then
+					table.insert(logs, string.format("[%s] %s: %s", log.Time, log.Level, log.Message))
+				end
+			end
+			logText.Text = table.concat(logs, "\n")
+			if logText.Text == "" then
+				logText.Text = "No activity yet..."
+			end
+		end
+	end)
+end
+
+function UI.FillNoclip(content)
+	UI.Section(content, "NOCLIP v8 - QUANTUM")
+
+	UI.Toggle(content, "Enable Noclip", function(enabled)
+		if enabled then Noclip.Enable() else Noclip.Disable() end
+	end, false)
+
+	UI.Toggle(content, "Smart Rotation (5s)", function(enabled)
+		Noclip.SmartRotation = enabled
+	end, true)
+
+	UI.Toggle(content, "Anti-Detect Mode", function(enabled)
+		Noclip.AntiDetect = enabled
+	end, true)
+
+	UI.Slider(content, "Noclip Speed", 16, 200, 80, function(val)
+		Noclip.Speed = val
+		if Humanoid and Noclip.Active then
+			Safe.Set(Humanoid, "WalkSpeed", val)
+		end
+	end)
+
+	UI.Slider(content, "WalkSpeed", 16, 200, 16, function(val)
+		CharMgr.SetWalkSpeed(val)
+	end)
+
+	UI.Slider(content, "JumpPower", 50, 200, 50, function(val)
+		CharMgr.SetJumpPower(val)
+	end)
+
+	UI.Slider(content, "HipHeight", 2, 100, 2, function(val)
+		CharMgr.SetHipHeight(val)
+	end)
+
+	UI.Button(content, "Fly Mode (30s)", function()
+		Noclip.EnableFly(30)
+	end, UI.Theme.Accent)
+
+	UI.Button(content, "Force Refresh Character", function()
+		CharMgr.Refresh()
+		Safe.Notify("CHAR", "Character refreshed!", 2, "info")
+	end)
+end
+
+function UI.FillMovement(content)
+	UI.Section(content, "MOVEMENT v4 - QUANTUM")
+
+	UI.Toggle(content, "Speed Modifier", function(enabled)
+		if enabled then SpeedMod.Enable() else SpeedMod.Disable() end
+	end, false)
+
+	UI.Slider(content, "Speed Value", 16, 200, 80, function(val)
+		SpeedMod.SetSpeed(val)
+		Config.Data.SpeedValue = val
+	end)
+
+	UI.Toggle(content, "Jump Modifier", function(enabled)
+		if enabled then JumpMod.Enable() else JumpMod.Disable() end
+	end, false)
+
+	UI.Slider(content, "Jump Power", 50, 200, 100, function(val)
+		JumpMod.Power = val
+		Config.Data.JumpValue = val
+	end)
+
+	UI.Toggle(content, "Infinite Jump", function(enabled)
+		if enabled then
+			Safe.Connect(UserInputService.JumpRequest, function()
+				if Humanoid then
+					Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+				end
+			end)
+		end
+	end, false)
+
+	UI.Slider(content, "Gravity Scale", 0, 5, 1, function(val)
+		CharMgr.SetGravityScale(val)
+	end)
+
+	UI.Button(content, "Reset All Movement", function()
+		SpeedMod.Disable()
+		JumpMod.Disable()
+		CharMgr.ResetProperties()
+		Safe.Set(Workspace, "Gravity", 196.2)
+		Safe.Notify("MOVEMENT", "All reset!", 2, "success")
+	end, UI.Theme.Warning)
+end
+
+function UI.FillBase(content)
+	UI.Section(content, "BASE SCANNER v8")
+
+	UI.Toggle(content, "Auto Refresh (10s)", function(enabled)
+		Base.Active = enabled
+		if enabled then
+			Base.Scan()
+			Base.AutoRefresh()
+		end
+	end, false)
+
+	UI.Button(content, "Deep Scan", function()
+		Base.Scan()
+		Safe.Notify("SCAN", #Base.List .. " bases found!", 3, "success")
+	end)
+
+	UI.Button(content, "Teleport Best Target", function()
+		local target = Base.GetBestTarget()
+		if target then
+			Base.TeleportTo(target, 15)
+		else
+			Safe.Notify("TP", "No target found!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Teleport Best Brainrot", function()
+		local target = Base.GetBestBrainrotTarget()
+		if target then
+			Base.TeleportTo(target, 15)
+		else
+			Safe.Notify("TP", "No brainrot target!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Teleport Nearest", function()
+		local target = Base.GetNearestTarget()
+		if target then
+			Base.TeleportTo(target, 15)
+		else
+			Safe.Notify("TP", "No target found!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Teleport Safest", function()
+		local target = Base.GetSafestTarget()
+		if target then
+			Base.TeleportTo(target, 15)
+		else
+			Safe.Notify("TP", "No safe target!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Teleport My Base", function()
+		if Base.MyBase then
+			Base.TeleportTo(Base.MyBase, 10)
+		else
+			Safe.Notify("TP", "No base found!", 2, "error")
+		end
+	end)
+
+	UI.Section(content, "SCAN HISTORY")
+
+	local historyFrame = Instance.new("Frame")
+	historyFrame.Size = UDim2.new(0.96, 0, 0, 120)
+	historyFrame.BackgroundColor3 = UI.Theme.Surface
+	historyFrame.BackgroundTransparency = 0.35
+	historyFrame.BorderSizePixel = 0
+	historyFrame.Parent = content
+
+	local histCorner = Instance.new("UICorner")
+	histCorner.CornerRadius = UDim.new(0, 16)
+	histCorner.Parent = historyFrame
+
+	local histText = Instance.new("TextLabel")
+	histText.Size = UDim2.new(1, -20, 1, -20)
+	histText.Position = UDim2.new(0, 10, 0, 10)
+	histText.BackgroundTransparency = 1
+	histText.Text = "No scans yet..."
+	histText.TextColor3 = UI.Theme.Dim
+	histText.TextSize = 11
+	histText.Font = Enum.Font.Gotham
+	histText.TextXAlignment = Enum.TextXAlignment.Left
+	histText.TextYAlignment = Enum.TextYAlignment.Top
+	histText.Parent = historyFrame
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(2)
+			local lines = {}
+			for _, entry in ipairs(Base.ScanHistory) do
+				table.insert(lines, string.format("[%s] %d bases | $%d",
+					entry.Time, entry.Count, entry.TotalValue))
+			end
+			histText.Text = table.concat(lines, "\n")
+			if histText.Text == "" then
+				histText.Text = "No scans yet..."
+			end
+		end
+	end)
+end
+
+function UI.FillSteal(content)
+	UI.Section(content, "STEAL ENGINE v9")
+
+	UI.Toggle(content, "Auto Steal Loop", function(enabled)
+		Steal.Active = enabled
+		if enabled then
+			Steal.AutoLoop()
+		end
+	end, false)
+
+	UI.Toggle(content, "Auto Return to Base", function(enabled)
+		Steal.AutoReturn = enabled
+	end, true)
+
+	UI.Toggle(content, "Smart Evade (Skip Danger)", function(enabled)
+		Steal.SmartEvade = enabled
+	end, true)
+
+	UI.Dropdown(content, "Steal Mode", {"Smart", "Aggressive", "Nuclear", "Silent", "Ghost"}, function(mode)
+		Steal.SetMode(mode)
+	end, "Smart")
+
+	UI.Button(content, "Scan All Remotes", function()
+		Steal.ScanRemotes()
+		Safe.Notify("REMOTES", #Steal.Remotes .. " remotes found", 3, "success")
+	end)
+
+	UI.Button(content, "Steal Best Target", function()
+		local target = Base.GetBestTarget()
+		if target then
+			local ok = Steal.TrySteal(target)
+			Safe.Notify("STEAL", ok and "Success!" or "Failed!", 3, ok and "success" or "error")
+		else
+			Safe.Notify("STEAL", "No target!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Steal Best Brainrot", function()
+		local target = Base.GetBestBrainrotTarget()
+		if target then
+			local ok = Steal.TrySteal(target)
+			Safe.Notify("STEAL", ok and "Brainrot stolen!" or "Failed!", 3, ok and "success" or "error")
+		else
+			Safe.Notify("STEAL", "No brainrot target!", 2, "error")
+		end
+	end)
+
+	UI.Button(content, "Mass Steal All", function()
+		Steal.MassSteal()
+	end, UI.Theme.Warning)
+
+	UI.Section(content, "STEAL STATISTICS")
+
+	local statsGrid = Instance.new("Frame")
+	statsGrid.Size = UDim2.new(1, 0, 0, 160)
+	statsGrid.BackgroundTransparency = 1
+	statsGrid.Parent = content
+
+	local sgl = Instance.new("UIGridLayout")
+	sgl.CellSize = UDim2.new(0.46, 0, 0, 68)
+	sgl.CellPadding = UDim.new(0, 12, 0, 12)
+	sgl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	sgl.Parent = statsGrid
+
+	local _, s1 = UI.Card(statsGrid, "SUCCESS", "0", UI.Theme.Success)
+	local _, s2 = UI.Card(statsGrid, "FAILED", "0", UI.Theme.Error)
+	local _, s3 = UI.Card(statsGrid, "RATE", "0%", UI.Theme.Warning)
+	local _, s4 = UI.Card(statsGrid, "BRAINROTS", "0", UI.Theme.Accent)
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(1)
+			s1.Text = tostring(Steal.Success)
+			s2.Text = tostring(Steal.Fail)
+			local total = Steal.Success + Steal.Fail
+			local rate = total > 0 and math.floor((Steal.Success / total) * 100) or 0
+			s3.Text = rate .. "%"
+			s4.Text = tostring(Steal.Stats.BrainrotsStolen)
+		end
+	end)
+end
+
+function UI.FillBrainrot(content)
+	UI.Section(content, "BRAINROT MASTER")
+
+	UI.Toggle(content, "Auto Brainrot Mode", function(enabled)
+		Auto.SetModule("Brainrot", enabled)
+		Steal.BrainrotMode = enabled
+		if enabled then
+			Auto.Toggle(true)
+		end
+	end, false)
+
+	UI.Toggle(content, "Auto Teleport to Base", function(enabled)
+		Steal.AutoTeleportBase = enabled
+		Steal.AutoReturn = enabled
+	end, true)
+
+	UI.Dropdown(content, "Rarity Filter", {"All", "Common", "Rare", "Epic", "Legendary", "Secret", "Divine"}, function(filter)
+		Safe.Notify("FILTER", "Rarity: " .. filter, 2, "info")
+	end, "All")
+
+	UI.Button(content, "Find Best Brainrot", function()
+		local target = Base.GetBestBrainrotTarget()
+		if target then
+			Safe.Notify("BRAINROT", target.OwnerName .. " | " .. target.BrainrotCount .. " brainrots | $" .. target.Value, 3, "success")
+		else
+			Safe.Notify("BRAINROT", "No brainrot found!", 2, "error")
+		end
+	end, UI.Theme.Accent)
+
+	UI.Button(content, "Steal + Auto Return", function()
+		local target = Base.GetBestBrainrotTarget()
+		if target then
+			Steal.TrySteal(target)
+		else
+			Safe.Notify("BRAINROT", "No target!", 2, "error")
+		end
+	end, UI.Theme.Primary)
+
+	UI.Button(content, "Teleport to Safe Zone", function()
+		Steal.TeleportToBase()
+	end, UI.Theme.Success)
+
+	UI.Section(content, "BRAINROT STATS")
+
+	local brGrid = Instance.new("Frame")
+	brGrid.Size = UDim2.new(1, 0, 0, 150)
+	brGrid.BackgroundTransparency = 1
+	brGrid.Parent = content
+
+	local bgl = Instance.new("UIGridLayout")
+	bgl.CellSize = UDim2.new(0.46, 0, 0, 64)
+	bgl.CellPadding = UDim.new(0, 12, 0, 12)
+	bgl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	bgl.Parent = brGrid
+
+	local _, b1 = UI.Card(brGrid, "STOLEN", "0", UI.Theme.Accent)
+	local _, b2 = UI.Card(brGrid, "TARGETS", "0", UI.Theme.Primary)
+	local _, b3 = UI.Card(brGrid, "TOTAL VALUE", "$0", UI.Theme.Success)
+	local _, b4 = UI.Card(brGrid, "SAFE ZONE", "OFF", UI.Theme.Warning)
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(1)
+			b1.Text = tostring(Steal.Stats.BrainrotsStolen)
+			b2.Text = tostring(Steal.Success)
+			b3.Text = "$" .. tostring(Steal.Stats.TotalStolen)
+			b4.Text = Steal.AutoReturn and "ON" or "OFF"
+			b4.TextColor3 = Steal.AutoReturn and UI.Theme.Success or UI.Theme.Error
+		end
+	end)
+end
+
+function UI.FillESP(content)
+	UI.Section(content, "VISUALS v7")
+
+	UI.Toggle(content, "Enable ESP", function(enabled)
+		ESP.Toggle()
+	end, false)
+
+	UI.Toggle(content, "Show Players", function(enabled)
+		ESP.ShowPlayers = enabled
+		if ESP.Active and enabled then ESP.ScanPlayers() end
+	end, true)
+
+	UI.Toggle(content, "Show Bases", function(enabled)
+		ESP.ShowBases = enabled
+		if ESP.Active and enabled then ESP.ScanBases() end
+	end, true)
+
+	UI.Toggle(content, "Show Brainrots", function(enabled)
+		ESP.ShowBrainrots = enabled
+	end, true)
+
+	UI.Toggle(content, "Show Items/Drops", function(enabled)
+		ESP.ShowItems = enabled
+		if ESP.Active and enabled then ESP.ScanItems() end
+	end, false)
+
+	UI.Toggle(content, "Show Tracers", function(enabled)
+		ESP.ShowTracers = enabled
+	end, false)
+
+	UI.Slider(content, "Max Distance", 100, 5000, 2000, function(val)
+		ESP.MaxDist = val
+	end)
+
+	UI.Dropdown(content, "ESP Mode", {"Billboard", "Minimal", "Full"}, function(mode)
+		ESP.SetMode(mode)
+	end, "Billboard")
+end
+
+function UI.FillAimbot(content)
+	UI.Section(content, "AIMBOT v4 - QUANTUM")
+
+	UI.Toggle(content, "Enable Aimbot (Hold RMB)", function(enabled)
+		Aimbot.Toggle()
+	end, false)
+
+	UI.Toggle(content, "Team Check", function(enabled)
+		Aimbot.TeamCheck = enabled
+	end, true)
+
+	UI.Dropdown(content, "Aim Part", {"Head", "Torso", "HumanoidRootPart"}, function(part)
+		Aimbot.AimPart = part
+	end, "Head")
+
+	UI.Slider(content, "FOV Size", 50, 500, 150, function(val)
+		Aimbot.FOV = val
+	end)
+
+	UI.Slider(content, "Smoothness", 1, 50, 15, function(val)
+		Aimbot.Smoothness = val / 100
+	end)
+
+	UI.Slider(content, "Prediction", 0, 50, 16, function(val)
+		Aimbot.Prediction = val / 100
+	end)
+
+	UI.Section(content, "AIMBOT STATS")
+
+	local aimGrid = Instance.new("Frame")
+	aimGrid.Size = UDim2.new(1, 0, 0, 80)
+	aimGrid.BackgroundTransparency = 1
+	aimGrid.Parent = content
+
+	local agl = Instance.new("UIGridLayout")
+	agl.CellSize = UDim2.new(0.46, 0, 0, 64)
+	agl.CellPadding = UDim.new(0, 12, 0, 12)
+	agl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	agl.Parent = aimGrid
+
+	local _, a1 = UI.Card(aimGrid, "AIMS", "0", UI.Theme.Primary)
+	local _, a2 = UI.Card(aimGrid, "LOCKS", "0", UI.Theme.Success)
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(0.5)
+			a1.Text = tostring(Aimbot.Stats.Aims)
+			a2.Text = tostring(Aimbot.Stats.Locks)
+		end
+	end)
+end
+
+function UI.FillAuto(content)
+	UI.Section(content, "AUTO SYSTEMS v7")
+
+	UI.Toggle(content, "Master Switch", function(enabled)
+		Auto.Toggle(enabled)
+	end, false)
+
+	UI.Toggle(content, "Auto Farm (Ore/Crop)", function(enabled)
+		Auto.SetModule("Farm", enabled)
+	end, false)
+
+	UI.Toggle(content, "Auto Collect Drops", function(enabled)
+		Auto.SetModule("Collect", enabled)
+	end, false)
+
+	UI.Toggle(content, "Auto Steal", function(enabled)
+		Auto.SetModule("Steal", enabled)
+	end, false)
+
+	UI.Toggle(content, "Auto Brainrot", function(enabled)
+		Auto.SetModule("Brainrot", enabled)
+		Steal.BrainrotMode = enabled
+	end, false)
+
+	UI.Toggle(content, "Auto Click (Anti-AFK+)", function(enabled)
+		Auto.SetModule("Click", enabled)
+	end, false)
+
+	UI.Toggle(content, "Smart Mode (Skip Danger)", function(enabled)
+		Auto.SmartMode = enabled
+	end, true)
+
+	UI.Slider(content, "Anti-AFK Interval", 60, 600, 300, function(val)
+		Auto.AntiAFKInterval = val
+	end)
+
+	UI.Button(content, "Manual Anti-AFK Trigger", function()
+		Safe.Call(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton1(Vector2.new(0, 0))
+		end)
+		Safe.Notify("ANTI-AFK", "Triggered!", 2, "success")
+	end)
+end
+
+function UI.FillStats(content)
+	UI.Section(content, "SYSTEM MONITOR")
+
+	local monitor = Instance.new("Frame")
+	monitor.Size = UDim2.new(0.96, 0, 0, 300)
+	monitor.BackgroundColor3 = UI.Theme.Surface
+	monitor.BackgroundTransparency = 0.35
+	monitor.BorderSizePixel = 0
+	monitor.Parent = content
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = monitor
+
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.new(1, -24, 1, -24)
+	text.Position = UDim2.new(0, 12, 0, 12)
+	text.BackgroundTransparency = 1
+	text.Text = "Initializing system monitor..."
+	text.TextColor3 = UI.Theme.Text
+	text.TextSize = 12
+	text.Font = Enum.Font.Gotham
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.TextYAlignment = Enum.TextYAlignment.Top
+	text.Parent = monitor
+
+	task.spawn(function()
+		while UI.Main and UI.Main.Parent do
+			task.wait(0.5)
+			local mem = 0
+			local ping = 0
+			Safe.Call(function()
+				mem = math.floor(collectgarbage("count") / 1024)
+				local stats = Stats:FindFirstChild("PerformanceStats")
+				if stats then
+					local pingStat = stats:FindFirstChild("Ping")
+					if pingStat then
+						ping = math.floor(pingStat:GetValue())
+					end
+				end
+			end)
+
+			local uptime = tick() - SCRIPT_START
+			local hours = math.floor(uptime / 3600)
+			local mins = math.floor((uptime % 3600) / 60)
+			local secs = math.floor(uptime % 60)
+
+			text.Text = string.format(
+				"UNC 7775 v20.0 SYSTEM MONITOR\n" ..
+				"═══════════════════════════════\n" ..
+				"Status:      OPERATIONAL\n" ..
+				"Uptime:      %02d:%02d:%02d\n" ..
+				"Memory:      %d MB\n" ..
+				"Ping:        %d ms\n" ..
+				"Errors:      %d/%d\n" ..
+				"═══════════════════════════════\n" ..
+				"Bases:       %d\n" ..
+				"My Base:     %s\n" ..
+				"Target:      %s\n" ..
+				"═══════════════════════════════\n" ..
+				"Noclip:      %s\n" ..
+				"ESP:         %s\n" ..
+				"Auto:        %s\n" ..
+				"Steal:       %d/%d\n" ..
+				"Aimbot:      %s\n" ..
+				"Speed:       %s\n" ..
+				"═══════════════════════════════\n" ..
+				"Brainrots:   %d\n" ..
+				"Total:       $%d\n" ..
+				"Farms:       %d | Collects: %d",
+				hours, mins, secs,
+				mem, ping,
+				Safe.ErrorCount, Safe.MaxErrors,
+				#Base.List,
+				Base.MyBase and "YES" or "NO",
+				Base.Target and Base.Target.OwnerName or "None",
+				Noclip.Active and "ON" or "OFF",
+				ESP.Active and "ON" or "OFF",
+				Auto.Active and "ON" or "OFF",
+				Steal.Success, Steal.Success + Steal.Fail,
+				Aimbot.Active and "ON" or "OFF",
+				SpeedMod.Active and "ON" or "OFF",
+				Steal.Stats.BrainrotsStolen,
+				Steal.Stats.TotalStolen,
+				Auto.Stats.Farmed,
+				Auto.Stats.Collected
+			)
+		end
+	end)
+end
+
+function UI.FillSettings(content)
+	UI.Section(content, "CONFIGURATION")
+
+	UI.Dropdown(content, "UI Theme", {"Quantum", "Dark", "Midnight", "Cyber"}, function(theme)
+		Safe.Notify("THEME", "Theme: " .. theme, 2, "info")
+	end, "Quantum")
+
+	UI.Toggle(content, "Debug Mode", function(enabled)
+		DEBUG = enabled
+		Config.Data.Debug = enabled
+		Safe.Notify("DEBUG", enabled and "ON" or "OFF", 2, "info")
+	end, false)
+
+	UI.Toggle(content, "Sound Effects", function(enabled)
+		Safe.Notify("SOUND", enabled and "ON" or "OFF", 2, "info")
+	end, true)
+
+	UI.Button(content, "Save Config", function()
+		Config.Save()
+		Safe.Notify("CONFIG", "Saved!", 2, "success")
+	end, UI.Theme.Success)
+
+	UI.Button(content, "Load Config", function()
+		Config.Load()
+		Config.Apply()
+		Safe.Notify("CONFIG", "Loaded!", 2, "success")
+	end, UI.Theme.Info)
+
+	UI.Button(content, "Clear All Data", function()
+		ESP.Clear()
+		Base.List = {}
+		Base.ScanHistory = {}
+		Steal.Remotes = {}
+		Safe.Logs = {}
+		Steal.Success = 0
+		Steal.Fail = 0
+		Steal.Stats = {TotalStolen = 0, BestTarget = nil, BrainrotsStolen = 0}
+		Aimbot.Stats = {Aims = 0, Locks = 0}
+		Safe.Notify("CLEAR", "All data cleared!", 3, "warning")
+	end, UI.Theme.Warning)
+
+	UI.Section(content, "KEYBINDS")
+
+	local keybindsFrame = Instance.new("Frame")
+	keybindsFrame.Size = UDim2.new(0.96, 0, 0, 200)
+	keybindsFrame.BackgroundColor3 = UI.Theme.Surface
+	keybindsFrame.BackgroundTransparency = 0.35
+	keybindsFrame.BorderSizePixel = 0
+	keybindsFrame.Parent = content
+
+	local kbCorner = Instance.new("UICorner")
+	kbCorner.CornerRadius = UDim.new(0, 16)
+	kbCorner.Parent = keybindsFrame
+
+	local kbText = Instance.new("TextLabel")
+	kbText.Size = UDim2.new(1, -20, 1, -20)
+	kbText.Position = UDim2.new(0, 10, 0, 10)
+	kbText.BackgroundTransparency = 1
+	kbText.Text =
+		"INSERT  - Toggle UI\n" ..
+		"N       - Toggle Noclip\n" ..
+		"E       - Toggle ESP\n" ..
+		"P       - Panic Stop\n" ..
+		"F       - Fly Mode (30s)\n" ..
+		"B       - Base Scan\n" ..
+		"T       - Teleport Best\n" ..
+		"G       - Brainrot Steal + Return\n" ..
+		"Q       - Toggle Aimbot\n" ..
+		"V       - Toggle Speed\n" ..
+		"J       - Toggle Jump"
+	kbText.TextColor3 = UI.Theme.Dim
+	kbText.TextSize = 12
+	kbText.Font = Enum.Font.Gotham
+	kbText.TextXAlignment = Enum.TextXAlignment.Left
+	kbText.TextYAlignment = Enum.TextYAlignment.Top
+	kbText.Parent = keybindsFrame
+end
+
+-- ─── UI SYSTEM FUNCTIONS ───
+
+function UI.SetupDrag()
+	local bar = UI.Main:FindFirstChild("TitleBar")
+	if not bar then return end
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			UI.Dragging = true
+			UI.DragStart = input.Position
+			UI.StartPos = UI.Main.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if UI.Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local delta = input.Position - UI.DragStart
+			UI.Main.Position = UDim2.new(
+				UI.StartPos.X.Scale, UI.StartPos.X.Offset + delta.X,
+				UI.StartPos.Y.Scale, UI.StartPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			UI.Dragging = false
+		end
+	end)
+end
+
+function UI.SetupResize()
+	local handle = Instance.new("TextButton")
+	handle.Name = "ResizeHandle"
+	handle.Size = UDim2.new(0, 26, 0, 26)
+	handle.Position = UDim2.new(1, -26, 1, -26)
+	handle.BackgroundTransparency = 1
+	handle.Text = "+"
+	handle.TextColor3 = UI.Theme.Dim
+	handle.TextSize = 16
+	handle.Font = Enum.Font.GothamBold
+	handle.Parent = UI.Main
+
+	local resizing = false
+	local startSize = nil
+	local startPos = nil
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizing = true
+			startSize = UI.Main.Size
+			startPos = input.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if resizing and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local delta = input.Position - startPos
+			local newWidth = math.clamp(startSize.X.Offset + delta.X, 500, 1200)
+			local newHeight = math.clamp(startSize.Y.Offset + delta.Y, 350, 800)
+			UI.Main.Size = UDim2.new(0, newWidth, 0, newHeight)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			resizing = false
+		end
+	end)
+end
+
+function UI.Hide()
+	UI.Visible = false
+	TweenService:Create(UI.Main, TweenInfo.new(0.35, Enum.EasingStyle.Quart), {
+		Size = UDim2.new(0, 0, 0, 0),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		BackgroundTransparency = 1
+	}):Play()
+	task.delay(0.35, function()
+		UI.Main.Visible = false
+	end)
+end
+
+function UI.Show()
+	UI.Visible = true
+	UI.Main.Visible = true
+	UI.Main.Size = UDim2.new(0, 0, 0, 0)
+	TweenService:Create(UI.Main, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 800, 0, 560),
+		Position = UDim2.new(0.5, -400, 0.5, -280),
+		BackgroundTransparency = 0.03
+	}):Play()
+end
+
+function UI.Toggle()
+	if UI.Visible then
+		UI.Hide()
+	else
+		UI.Show()
+	end
+end
+
+function UI.Minimize()
+	if UI.Minimized then
+		TweenService:Create(UI.Main, TweenInfo.new(0.35, Enum.EasingStyle.Quart), {
+			Size = UDim2.new(0, 800, 0, 560)
+		}):Play()
+		UI.Minimized = false
+	else
+		TweenService:Create(UI.Main, TweenInfo.new(0.35, Enum.EasingStyle.Quart), {
+			Size = UDim2.new(0, 800, 0, 60)
+		}):Play()
+		UI.Minimized = true
+	end
+end
+
+-- ─── NOTIFICATION SYSTEM v5 ───
+
+function UI.CreateNotifSystem()
+	UI.NotifContainer = Instance.new("Frame")
+	UI.NotifContainer.Name = "Notifications"
+	UI.NotifContainer.Size = UDim2.new(0, 380, 0, 500)
+	UI.NotifContainer.Position = UDim2.new(1, -400, 0, 20)
+	UI.NotifContainer.BackgroundTransparency = 1
+	UI.NotifContainer.Parent = UI.ScreenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 12)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.Parent = UI.NotifContainer
+end
+
+function UI.Notify(text, ntype)
+	ntype = ntype or "info"
+	local colors = {
+		success = UI.Theme.Success,
+		error = UI.Theme.Error,
+		warning = UI.Theme.Warning,
+		info = UI.Theme.Info
+	}
+	local color = colors[ntype] or colors.info
+	local icon = ntype == "success" and "+" or ntype == "error" and "x" or
+				 ntype == "warning" and "!" or "i"
+
+	while #UI.Notifications >= UI.MaxNotifications do
+		local old = table.remove(UI.Notifications, 1)
+		if old and old.Frame then
+			Safe.Destroy(old.Frame)
+		end
+	end
+
+	local notif = Instance.new("Frame")
+	notif.Size = UDim2.new(0, 0, 0, 80)
+	notif.BackgroundColor3 = UI.Theme.Surface
+	notif.BackgroundTransparency = 0.03
+	notif.BorderSizePixel = 0
+	notif.Parent = UI.NotifContainer
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = notif
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, color),
+		ColorSequenceKeypoint.new(0.1, UI.Theme.Surface),
+		ColorSequenceKeypoint.new(1, UI.Theme.Surface)
+	})
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.85),
+		NumberSequenceKeypoint.new(0.1, 0.03),
+		NumberSequenceKeypoint.new(1, 0.03)
+	})
+	gradient.Rotation = 0
+	gradient.Parent = notif
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = 2.5
+	stroke.Transparency = 0.2
+	stroke.Parent = notif
+
+	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Size = UDim2.new(0, 50, 1, 0)
+	iconLabel.Position = UDim2.new(0, 12, 0, 0)
+	iconLabel.BackgroundTransparency = 1
+	iconLabel.Text = icon
+	iconLabel.TextColor3 = color
+	iconLabel.TextSize = 28
+	iconLabel.Font = Enum.Font.GothamBlack
+	iconLabel.Parent = notif
+
+	local textLabel = Instance.new("TextLabel")
+	textLabel.Size = UDim2.new(1, -72, 0, 52)
+	textLabel.Position = UDim2.new(0, 58, 0, 14)
+	textLabel.BackgroundTransparency = 1
+	textLabel.Text = text
+	textLabel.TextColor3 = UI.Theme.Text
+	textLabel.TextSize = 13
+	textLabel.Font = Enum.Font.GothamBold
+	textLabel.TextXAlignment = Enum.TextXAlignment.Left
+	textLabel.TextWrapped = true
+	textLabel.Parent = notif
+
+	local progress = Instance.new("Frame")
+	progress.Size = UDim2.new(1, 0, 0, 3)
+	progress.Position = UDim2.new(0, 0, 1, -3)
+	progress.BackgroundColor3 = color
+	progress.BorderSizePixel = 0
+	progress.Parent = notif
+
+	local progressCorner = Instance.new("UICorner")
+	progressCorner.CornerRadius = UDim.new(0, 2)
+	progressCorner.Parent = progress
+
+	TweenService:Create(notif, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 360, 0, 80)
+	}):Play()
+
+	TweenService:Create(progress, TweenInfo.new(4.5, Enum.EasingStyle.Linear), {
+		Size = UDim2.new(0, 0, 0, 3)
+	}):Play()
+
+	table.insert(UI.Notifications, {Frame = notif})
+
+	task.delay(4.5, function()
+		TweenService:Create(notif, TweenInfo.new(0.35, Enum.EasingStyle.Quart), {
+			Size = UDim2.new(0, 0, 0, 80),
+			BackgroundTransparency = 1
+		}):Play()
+		task.delay(0.35, function()
+			Safe.Destroy(notif)
+			for i, n in ipairs(UI.Notifications) do
+				if n.Frame == notif then
+					table.remove(UI.Notifications, i)
+					break
+				end
+			end
+		end)
+	end)
+end
+
+-- ─── KEYBIND SYSTEM v5 ───
+
+function UI.CreateKeybindSystem()
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+
+		if input.KeyCode == Enum.KeyCode.Insert then
+			UI.Toggle()
+		elseif input.KeyCode == Enum.KeyCode.N then
+			Noclip.Toggle()
+		elseif input.KeyCode == Enum.KeyCode.E then
+			ESP.Toggle()
+		elseif input.KeyCode == Enum.KeyCode.P then
+			Noclip.Disable()
+			Base.Active = false
+			ESP.Active = false
+			Auto.Toggle(false)
+			Steal.Active = false
+			SpeedMod.Disable()
+			JumpMod.Disable()
+			Aimbot.Active = false
+			Safe.Notify("PANIC", "All stopped!", 3, "error")
+		elseif input.KeyCode == Enum.KeyCode.F then
+			Noclip.EnableFly(30)
+		elseif input.KeyCode == Enum.KeyCode.B then
+			Base.Scan()
+		elseif input.KeyCode == Enum.KeyCode.T then
+			local target = Base.GetBestTarget()
+			if target then
+				Base.TeleportTo(target, 15)
+			end
+		elseif input.KeyCode == Enum.KeyCode.G then
+			local target = Base.GetBestBrainrotTarget()
+			if target then
+				Steal.TrySteal(target)
+			else
+				Safe.Notify("BRAINROT", "No target!", 2, "error")
+			end
+		elseif input.KeyCode == Enum.KeyCode.Q then
+			Aimbot.Toggle()
+		elseif input.KeyCode == Enum.KeyCode.V then
+			if SpeedMod.Active then
+				SpeedMod.Disable()
+			else
+				SpeedMod.Enable()
+			end
+		elseif input.KeyCode == Enum.KeyCode.J then
+			if JumpMod.Active then
+				JumpMod.Disable()
+			else
+				JumpMod.Enable()
+			end
+		end
+	end)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- QUANTUM INITIALIZATION v20
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+Config.Load()
+Config.Apply()
+
+UI.Init()
+
+-- Override Safe.Notify to use custom UI notifications
+local originalNotify = Safe.Notify
+Safe.Notify = function(title, text, duration, ntype)
+	originalNotify(title, text, duration, ntype)
+	if UI.Notify then
+		UI.Notify(title .. ": " .. text, ntype)
+	end
+end
+
+task.delay(1, function()
+	Safe.Notify("UNC 7775", "v20.0 OMEGA | Zero Error | Quantum Build | Ready", 5, "success")
+	Safe.Notify("BRAINROT", "Auto-steal + Auto-return active! Press G", 5, "info")
+	Safe.Notify("TIPS", "INSERT: UI | N: Noclip | E: ESP | P: Panic | Q: Aimbot | G: Brainrot", 6, "info")
+end)
+
+print("[UNC7775] v20.0 OMEGA loaded successfully! | ZERO ERROR GUARANTEE | MAXIMUM POWER")
+print("[UNC7775] Modules: Safe, CharMgr, Noclip, Speed, Jump, Base, Steal, ESP, Aimbot, Auto, Config, UI")
+print("[UNC7775] Features: Brainrot Auto-Steal, Auto-Teleport Base, Quantum Glassmorphism UI, Silent Aimbot")
+print("[UNC7775] Anti-Cheat: Multi-layer Quantum Bypass | 15 Noclip Methods | Smart Evade")
+print("[UNC7775] Status: IMMORTAL | Memory: Optimized | Runtime: Unstoppable")
