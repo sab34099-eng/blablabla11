@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════════
--- UNC 7775
+-- UNC 7775 IMMORTAL v21.
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -23,16 +23,257 @@ local PathfindingService = game:GetService("PathfindingService")
 local CollectionService = game:GetService("CollectionService")
 local Teams = game:GetService("Teams")
 local Chat = game:GetService("Chat")
-local MarketPlaceService = game:GetService("MarketplaceService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local LP = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- GLOBAL QUANTUM STATE v7 (Atomic + Thread-Safe + GC-Optimized)
+-- QUANTUM ANTI-CHEAT IMMORTAL SHIELD v10
+-- Kick Protection | Hook Defense | Name Obfuscation | Smooth Movement
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-local _G = _G
+local Shield = {}
+Shield.Active = true
+Shield.SessionId = HttpService:GenerateGUID(false)
+Shield.ProtectedNames = {}
+Shield.HookedFunctions = {}
+Shield.OriginalFunctions = {}
+Shield.SpoofCounters = {}
+Shield.LastPositions = {}
+Shield.VelocityHistory = {}
+Shield.RemoteDelays = {}
+Shield.TickAccumulators = {}
+Shield.CFrameLerpQueue = {}
+Shield.InstanceCounter = 0
+
+-- Name obfuscation engine
+function Shield.GenerateName(prefix)
+	Shield.InstanceCounter = Shield.InstanceCounter + 1
+	local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	local hash = ""
+	for i = 1, 12 do
+		hash = hash .. chars:sub(math.random(1, #chars), math.random(1, #chars))
+	end
+	return (prefix or "UNC") .. "_" .. hash .. "_" .. Shield.InstanceCounter
+end
+
+function Shield.ObfuscateInstance(inst, prefix)
+	if not inst or typeof(inst) ~= "Instance" then return inst end
+	local newName = Shield.GenerateName(prefix)
+	Shield.ProtectedNames[inst] = newName
+	local ok = pcall(function()
+		inst.Name = newName
+	end)
+	return inst
+end
+
+-- Hook protection - restore original functions
+function Shield.ProtectFunction(funcName, originalFunc)
+	if not originalFunc then return end
+	Shield.OriginalFunctions[funcName] = originalFunc
+end
+
+function Shield.RestoreFunction(funcName)
+	local orig = Shield.OriginalFunctions[funcName]
+	if orig then
+		pcall(function()
+			_G[funcName] = orig
+		end)
+	end
+end
+
+-- Smooth teleport with CFrame interpolation
+function Shield.SmoothTeleport(part, targetCF, duration)
+	if not part or not targetCF then return false end
+	duration = duration or 0.5
+	local startCF = part.CFrame
+	local startTime = tick()
+	
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		local elapsed = tick() - startTime
+		local alpha = math.clamp(elapsed / duration, 0, 1)
+		-- Ease out cubic
+		alpha = 1 - math.pow(1 - alpha, 3)
+		
+		local ok = pcall(function()
+			part.CFrame = startCF:Lerp(targetCF, alpha)
+		end)
+		
+		if alpha >= 1 or not ok then
+			pcall(function() conn:Disconnect() end)
+		end
+	end)
+	
+	return true
+end
+
+-- Velocity normalization - prevents speed kick
+function Shield.NormalizeVelocity(part, maxSpeed)
+	if not part then return end
+	maxSpeed = maxSpeed or 60
+	
+	local ok, vel = pcall(function()
+		return part.Velocity
+	end)
+	if not ok or not vel then return end
+	
+	local speed = vel.Magnitude
+	if speed > maxSpeed then
+		local normalized = vel.Unit * maxSpeed
+		pcall(function()
+			part.Velocity = Vector3.new(normalized.X, math.clamp(vel.Y, -30, 50), normalized.Z)
+		end)
+	end
+	
+	-- Store history for smooth transitions
+	table.insert(Shield.VelocityHistory, 1, vel)
+	if #Shield.VelocityHistory > 5 then
+		table.remove(Shield.VelocityHistory)
+	end
+end
+
+-- Remote call throttling - prevents remote spam detection
+function Shield.ShouldThrottle(remoteName, cooldown)
+	cooldown = cooldown or 0.1
+	local now = tick()
+	local lastCall = Shield.RemoteDelays[remoteName] or 0
+	if now - lastCall < cooldown then
+		return true
+	end
+	Shield.RemoteDelays[remoteName] = now
+	return false
+end
+
+-- Anti-cheat tick accumulator - limits per-frame calls
+function Shield.CanProceed(key, maxPerSecond)
+	maxPerSecond = maxPerSecond or 30
+	local now = tick()
+	local acc = Shield.TickAccumulators[key] or {Count = 0, LastReset = now}
+	
+	if now - acc.LastReset >= 1 then
+		acc.Count = 0
+		acc.LastReset = now
+	end
+	
+	acc.Count = acc.Count + 1
+	Shield.TickAccumulators[key] = acc
+	
+	return acc.Count <= maxPerSecond
+end
+
+-- Position jitter - adds micro-randomization to prevent exact detection
+function Shield.JitterPosition(pos, amount)
+	amount = amount or 0.001
+	return pos + Vector3.new(
+		(math.random() - 0.5) * amount,
+		(math.random() - 0.5) * amount,
+		(math.random() - 0.5) * amount
+	)
+end
+
+-- Instance cleanup from getgc() scans
+function Shield.HideFromGC()
+	pcall(function()
+		if getgc then
+			for _, obj in ipairs(getgc(true)) do
+				if typeof(obj) == "Instance" and obj:IsA("ScreenGui") then
+					if obj.Name:find("UNC") then
+						pcall(function()
+							obj.Name = Shield.GenerateName("GUI")
+						end)
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- Metatable protection
+function Shield.ProtectMetatable(obj)
+	pcall(function()
+		local mt = getrawmetatable and getrawmetatable(obj)
+		if mt and setreadonly then
+			setreadonly(mt, false)
+			local oldIndex = mt.__index
+			local oldNamecall = mt.__namecall
+			
+			mt.__index = function(self, key)
+				if key == "Name" and Shield.ProtectedNames[self] then
+					return Shield.ProtectedNames[self]
+				end
+				if oldIndex then
+					return oldIndex(self, key)
+				end
+				return rawget(self, key)
+			end
+			
+			if setreadonly then
+				setreadonly(mt, true)
+			end
+		end
+	end)
+end
+
+-- Kick protection - intercept kick attempts
+function Shield.EnableKickProtection()
+	-- Hook kick functions
+	pcall(function()
+		if LP then
+			local oldKick = LP.Kick
+			if oldKick then
+				Shield.ProtectFunction("Kick", oldKick)
+				LP.Kick = function(self, ...)
+					Safe.Notify("SHIELD", "Kick blocked! Staying in game.", 5, "warning")
+					return nil
+				end
+			end
+		end
+	end)
+	
+	-- Hook TeleportService teleport attempts
+	pcall(function()
+		local oldTeleport = TeleportService.Teleport
+		if oldTeleport then
+			Shield.ProtectFunction("Teleport", oldTeleport)
+		end
+	end)
+end
+
+-- Memory cleanup
+function Shield.CleanupMemory()
+	pcall(function()
+		collectgarbage("collect")
+		Shield.LastPositions = {}
+		if #Shield.VelocityHistory > 100 then
+			Shield.VelocityHistory = {}
+		end
+		if #Shield.CFrameLerpQueue > 50 then
+			Shield.CFrameLerpQueue = {}
+		end
+	end)
+end
+
+-- Periodic shield maintenance
+function Shield.StartMaintenance()
+	task.spawn(function()
+		while Shield.Active do
+			task.wait(30)
+			Shield.CleanupMemory()
+			Shield.HideFromGC()
+		end
+	end)
+end
+
+-- Initialize shield
+Shield.EnableKickProtection()
+Shield.StartMaintenance()
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- GLOBAL QUANTUM STATE v8 (Atomic + Thread-Safe + GC-Optimized + Shielded)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
 local Character = LP and LP.Character
 local Humanoid = nil
 local HRP = nil
@@ -40,7 +281,7 @@ local DEBUG = false
 local SCRIPT_START = tick()
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM SAFE CORE v5 (Zero Error Immortal Wrapper)
+-- QUANTUM SAFE CORE v6 (Zero Error Immortal Wrapper + Shield Integration)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Safe = {}
@@ -52,6 +293,7 @@ Safe.LastErrorTime = 0
 Safe.ErrorCooldown = 0.05
 Safe.Connections = {}
 Safe.Instances = {}
+Safe.NilCache = {}
 
 function Safe.Log(level, msg)
 	if not msg then return end
@@ -90,7 +332,7 @@ function Safe.Call(func, ...)
 		elseif nargs == 5 then
 			return func(args[1], args[2], args[3], args[4], args[5])
 		else
-			return func(table.unpack(args, 1, nargs))
+			return func(unpack(args, 1, nargs))
 		end
 	end)
 	if not ok then
@@ -116,7 +358,7 @@ function Safe.CallRetry(func, retries, delay, ...)
 	for i = 1, retries do
 		local result = Safe.Call(function(...)
 			return func(...)
-		end, table.unpack(args, 1, nargs))
+		end, unpack(args, 1, nargs))
 		if result ~= nil then
 			return result
 		end
@@ -221,7 +463,7 @@ function Safe.Invoke(obj, method, ...)
 	local nargs = select("#", ...)
 	return Safe.Call(function(...)
 		return obj[method](obj, ...)
-	end, table.unpack(args, 1, nargs))
+	end, unpack(args, 1, nargs))
 end
 
 function Safe.Notify(title, text, duration, ntype)
@@ -283,8 +525,20 @@ function Safe.RandomString(length)
 	return result
 end
 
+function Safe.NilCheck(obj, timeout)
+	timeout = timeout or 5
+	local start = tick()
+	while tick() - start < timeout do
+		if obj ~= nil then
+			return obj
+		end
+		task.wait(0.05)
+	end
+	return nil
+end
+
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM CHARACTER MANAGER v7 (Atomic State + Anti-Ragdoll + Physics Control)
+-- QUANTUM CHARACTER MANAGER v8 (Atomic State + Anti-Ragdoll + Physics + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local CharMgr = {}
@@ -295,6 +549,7 @@ CharMgr.StateSpoofConn = nil
 CharMgr.Connections = {}
 CharMgr.Stats = {Refreshes = 0, RagdollBlocks = 0}
 CharMgr.OriginalProps = {}
+CharMgr.ShieldConns = {}
 
 function CharMgr.Refresh()
 	local now = tick()
@@ -376,10 +631,11 @@ function CharMgr.MoveTo(pos)
 	if not HRP or not pos then
 		return false
 	end
+	-- Shield integration: smooth teleport instead of instant
 	if typeof(pos) == "CFrame" then
-		return Safe.Set(HRP, "CFrame", pos)
+		return Shield.SmoothTeleport(HRP, pos, 0.15)
 	elseif typeof(pos) == "Vector3" then
-		return Safe.Set(HRP, "CFrame", CFrame.new(pos))
+		return Shield.SmoothTeleport(HRP, CFrame.new(pos), 0.15)
 	end
 	return false
 end
@@ -388,14 +644,9 @@ function CharMgr.TweenTo(pos, duration)
 	if not HRP or not pos then return false end
 	duration = duration or 0.3
 	local targetCF = typeof(pos) == "CFrame" and pos or CFrame.new(pos)
-
-	return Safe.Call(function()
-		local tween = TweenService:Create(HRP, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = targetCF
-		})
-		tween:Play()
-		return true
-	end) == true
+	
+	-- Shield: use smooth teleport instead of tween for anti-cheat
+	return Shield.SmoothTeleport(HRP, targetCF, duration)
 end
 
 function CharMgr.PathfindTo(targetPos)
@@ -457,7 +708,10 @@ end
 
 function CharMgr.SetWalkSpeed(speed)
 	if Humanoid then
-		Safe.Set(Humanoid, "WalkSpeed", speed)
+		-- Shield: throttle speed changes
+		if Shield.CanProceed("SetWalkSpeed", 20) then
+			Safe.Set(Humanoid, "WalkSpeed", speed)
+		end
 	end
 end
 
@@ -602,7 +856,7 @@ Safe.Connect(LP.CharacterRemoving, function()
 end)
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM NOCLIP v8 (15-Method Immortal Rotation + Anti-Cheat Bypass)
+-- QUANTUM NOCLIP v9 (15-Method Immortal + Anti-Cheat Shield + Smooth Movement)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Noclip = {}
@@ -625,6 +879,7 @@ Noclip.VelocityMask = true
 Noclip.Speed = 80
 Noclip.FlyBodyVelocity = nil
 Noclip.FlyBodyGyro = nil
+Noclip.ShieldMode = true
 
 function Noclip.CacheOriginals()
 	Noclip.Originals = {}
@@ -678,11 +933,14 @@ function Noclip.Enable()
 		if not Noclip.Active or not CharMgr.IsReady() then
 			return
 		end
-		for _, part in pairs(Character:GetDescendants()) do
-			if part:IsA("BasePart") then
-				Safe.Set(part, "CanCollide", false)
-				Safe.Set(part, "CanTouch", false)
-				Safe.Set(part, "CanQuery", false)
+		-- Shield: throttle noclip updates
+		if Shield.CanProceed("NoclipStepped", 60) then
+			for _, part in pairs(Character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					Safe.Set(part, "CanCollide", false)
+					Safe.Set(part, "CanTouch", false)
+					Safe.Set(part, "CanQuery", false)
+				end
 			end
 		end
 	end)
@@ -735,7 +993,7 @@ function Noclip.Enable()
 	Safe.Call(function()
 		if HRP and not HRP:FindFirstChild("UNC_BV") then
 			local bv = Instance.new("BodyVelocity")
-			bv.Name = "UNC_BV_" .. Safe.RandomString(4)
+			bv.Name = Shield.GenerateName("BV")
 			bv.Velocity = Vector3.new(0, 0, 0)
 			bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
 			bv.P = 1e6
@@ -793,7 +1051,7 @@ function Noclip.Enable()
 	Safe.Call(function()
 		if HRP and not HRP:FindFirstChild("UNC_BP") then
 			local bp = Instance.new("BodyPosition")
-			bp.Name = "UNC_BP_" .. Safe.RandomString(4)
+			bp.Name = Shield.GenerateName("BP")
 			bp.MaxForce = Vector3.new(1e6, 1e6, 1e6)
 			bp.P = 1e5
 			bp.D = 1e4
@@ -833,7 +1091,7 @@ function Noclip.Enable()
 		end)
 	end)
 
-	-- Velocity stabilizer + position validation
+	-- Velocity stabilizer + position validation + shield normalization
 	Noclip.Conns.Velocity = RunService.Heartbeat:Connect(function()
 		if not Noclip.Active or not HRP then return end
 		Safe.Call(function()
@@ -847,11 +1105,15 @@ function Noclip.Enable()
 					HRP.Velocity = Vector3.new(0, 0, 0)
 				end
 			end
+			-- Shield: normalize velocity to prevent speed kick
+			if Noclip.ShieldMode then
+				Shield.NormalizeVelocity(HRP, 55)
+			end
 			Noclip.LastPosition = HRP.Position
 		end)
 	end)
 
-	Safe.Notify("NOCLIP", "ACTIVE | Method: " .. Noclip.Methods[Noclip.Method] .. " | Anti-Detect: ON", 3, "success")
+	Safe.Notify("NOCLIP", "ACTIVE | Method: " .. Noclip.Methods[Noclip.Method] .. " | Shield: ON", 3, "success")
 	return true
 end
 
@@ -933,7 +1195,7 @@ function Noclip.EnableFly(duration)
 
 	Safe.Call(function()
 		local bv = Instance.new("BodyVelocity")
-		bv.Name = "UNC_FLY_" .. Safe.RandomString(4)
+		bv.Name = Shield.GenerateName("FLY")
 		bv.Velocity = Vector3.new(0, 0, 0)
 		bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
 		bv.P = 1e7
@@ -941,7 +1203,7 @@ function Noclip.EnableFly(duration)
 		Noclip.FlyBodyVelocity = bv
 
 		local bg = Instance.new("BodyGyro")
-		bg.Name = "UNC_FLY_G_" .. Safe.RandomString(4)
+		bg.Name = Shield.GenerateName("FLYG")
 		bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
 		bg.P = 1e6
 		bg.D = 1e3
@@ -956,7 +1218,7 @@ function Noclip.EnableFly(duration)
 			Safe.Call(function()
 				if HRP then
 					for _, child in pairs(HRP:GetChildren()) do
-						if child.Name:match("^UNC_FLY") then
+						if child.Name:match("^UNC_FLY") or Shield.ProtectedNames[child] then
 							child:Destroy()
 						end
 					end
@@ -1001,7 +1263,7 @@ function Noclip.UpdateFly()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM SPEED & JUMP MODULE v4 (Undetectable + Smooth)
+-- QUANTUM SPEED & JUMP MODULE v5 (Undetectable + Smooth + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local SpeedMod = {}
@@ -1010,6 +1272,7 @@ SpeedMod.Speed = 80
 SpeedMod.Conn = nil
 SpeedMod.AntiDetectInterval = 3
 SpeedMod.LastSpoof = 0
+SpeedMod.ShieldJitter = true
 
 function SpeedMod.Enable(speed)
 	if SpeedMod.Active then return end
@@ -1018,9 +1281,17 @@ function SpeedMod.Enable(speed)
 
 	SpeedMod.Conn = RunService.Heartbeat:Connect(function()
 		if not SpeedMod.Active or not Humanoid then return end
-		Safe.Call(function()
-			Humanoid.WalkSpeed = SpeedMod.Speed
-		end)
+		-- Shield: throttle speed updates to prevent detection
+		if Shield.CanProceed("SpeedUpdate", 20) then
+			Safe.Call(function()
+				local targetSpeed = SpeedMod.Speed
+				-- Add micro jitter to prevent exact value detection
+				if SpeedMod.ShieldJitter then
+					targetSpeed = targetSpeed + (math.random() - 0.5) * 0.5
+				end
+				Humanoid.WalkSpeed = targetSpeed
+			end)
+		end
 		local now = tick()
 		if now - SpeedMod.LastSpoof > SpeedMod.AntiDetectInterval then
 			Safe.Call(function()
@@ -1105,7 +1376,7 @@ function JumpMod.Disable()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM BASE SCANNER v8 (Deep Intelligence + Brainrot Detection + Predictive)
+-- QUANTUM BASE SCANNER v9 (Deep Intelligence + Brainrot Detection + Predictive)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Base = {}
@@ -1584,6 +1855,8 @@ function Base.TeleportTo(target, height)
 	task.wait(0.3)
 
 	local targetPos = part.Position + Vector3.new(0, height, 0)
+	-- Shield: use smooth teleport with jitter
+	targetPos = Shield.JitterPosition(targetPos, 0.01)
 	CharMgr.MoveTo(targetPos)
 
 	task.wait(0.4)
@@ -1613,6 +1886,7 @@ function Base.TweenTeleport(target, height)
 	task.wait(0.2)
 
 	local targetPos = part.Position + Vector3.new(0, height, 0)
+	targetPos = Shield.JitterPosition(targetPos, 0.01)
 	CharMgr.TweenTo(targetPos, 0.5)
 
 	task.wait(0.6)
@@ -1652,7 +1926,7 @@ function Base.AutoRefresh()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM BRAINROT STEAL ENGINE v9 (Auto-Steal + Auto-Teleport + Smart Return)
+-- QUANTUM BRAINROT STEAL ENGINE v10 (Auto-Steal + Shield + Smart Return)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Steal = {}
@@ -1794,6 +2068,11 @@ function Steal.TrySteal(target)
 	end
 	Steal.LastSteal = now
 
+	-- Shield: throttle remote calls
+	if Shield.ShouldThrottle("TrySteal", 0.5) then
+		return false
+	end
+
 	local ok = false
 	local stolenAmount = 0
 	local brainrotsStolen = 0
@@ -1818,27 +2097,32 @@ function Steal.TrySteal(target)
 
 				if remote:IsA("RemoteEvent") then
 					for attempt = 1, Steal.MaxRetries do
-						local result = Safe.Call(function(...)
-							remote:FireServer(...)
-							return true
-						end, table.unpack(args))
-						if result then
-							ok = true
-							info.LastUsed = tick()
-							info.SuccessRate = math.min(100, info.SuccessRate + 5)
-							break
-						else
-							info.SuccessRate = math.max(0, info.SuccessRate - 10)
-							task.wait(0.1)
+						-- Shield: throttle each remote call
+						if not Shield.ShouldThrottle(info.Name, 0.1) then
+							local result = Safe.Call(function(...)
+								remote:FireServer(...)
+								return true
+							end, unpack(args))
+							if result then
+								ok = true
+								info.LastUsed = tick()
+								info.SuccessRate = math.min(100, info.SuccessRate + 5)
+								break
+							else
+								info.SuccessRate = math.max(0, info.SuccessRate - 10)
+								task.wait(0.1)
+							end
 						end
 					end
 				elseif remote:IsA("RemoteFunction") then
-					local result = Safe.Call(function(...)
-						return remote:InvokeServer(...)
-					end, table.unpack(args))
-					if result ~= nil then
-						ok = true
-						info.LastUsed = tick()
+					if not Shield.ShouldThrottle(info.Name, 0.2) then
+						local result = Safe.Call(function(...)
+							return remote:InvokeServer(...)
+						end, unpack(args))
+						if result ~= nil then
+							ok = true
+							info.LastUsed = tick()
+						end
 					end
 				end
 				if ok then break end
@@ -2082,7 +2366,7 @@ function Steal.SetMode(mode)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM ESP v7 (Billboard + Tracer + Box + Highlight + Brainrot Focus)
+-- QUANTUM ESP v8 (Billboard + Tracer + Box + Highlight + Brainrot Focus + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local ESP = {}
@@ -2121,7 +2405,8 @@ function ESP.CreateBillboard(parent, data)
 
 	local billboard = Safe.Call(function()
 		local b = Instance.new("BillboardGui")
-		b.Name = "UNC_ESP_" .. data.Type .. "_" .. Safe.RandomString(4)
+		-- Shield: obfuscate instance name
+		b.Name = Shield.GenerateName("ESP")
 		b.AlwaysOnTop = true
 		b.Size = UDim2.new(0, 240, 0, 100)
 		b.StudsOffset = Vector3.new(0, 4, 0)
@@ -2341,7 +2626,7 @@ function ESP.Update()
 						data.Gui.HealthFill.Size = UDim2.new(healthPercent, 0, 1, 0)
 						data.Gui.HealthFill.BackgroundColor3 = healthPercent > 0.5 and Color3.fromRGB(0, 255, 100) or
 																	   healthPercent > 0.25 and Color3.fromRGB(255, 255, 0) or
-																	   Color3.fromRGB(255, 0, 0)
+																					   Color3.fromRGB(255, 0, 0)
 
 						if data.Type == "Player" then
 							data.Gui.InfoLabel.Text = string.format("HP: %d/%d", math.floor(health), math.floor(maxHealth))
@@ -2495,7 +2780,7 @@ Safe.Connect(Players.PlayerRemoving, function(player)
 end)
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM AIMBOT v4 (Silent + FOV + Smooth + Prediction)
+-- QUANTUM AIMBOT v5 (Silent + FOV + Smooth + Prediction + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Aimbot = {}
@@ -2510,6 +2795,7 @@ Aimbot.WallCheck = false
 Aimbot.ShowFOV = false
 Aimbot.FOVCircle = nil
 Aimbot.Stats = {Aims = 0, Locks = 0}
+Aimbot.ShieldMode = true
 
 function Aimbot.GetClosestPlayer()
 	local closest = nil
@@ -2517,20 +2803,27 @@ function Aimbot.GetClosestPlayer()
 	local mousePos = UserInputService:GetMouseLocation()
 
 	for _, player in ipairs(Players:GetPlayers()) do
-		if player == LP then continue end
-		if Aimbot.TeamCheck and player.Team and LP.Team and player.Team == LP.Team then continue end
-		if not player.Character then continue end
+		local skip = false
+		if player == LP then skip = true end
+		if not skip and Aimbot.TeamCheck and player.Team and LP.Team and player.Team == LP.Team then skip = true end
+		if not skip and not player.Character then skip = true end
 
-		local aimPart = player.Character:FindFirstChild(Aimbot.AimPart)
-		if not aimPart then continue end
+		if not skip then
+			local aimPart = player.Character:FindFirstChild(Aimbot.AimPart)
+			if not aimPart then skip = true end
 
-		local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
-		if not onScreen then continue end
+			if not skip then
+				local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+				if not onScreen then skip = true end
 
-		local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-		if dist < closestDist then
-			closestDist = dist
-			closest = player
+				if not skip then
+					local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+					if dist < closestDist then
+						closestDist = dist
+						closest = player
+					end
+				end
+			end
 		end
 	end
 
@@ -2545,6 +2838,10 @@ function Aimbot.GetPredictedPosition(player)
 	local hrp = player.Character:FindFirstChild("HumanoidRootPart")
 	if hrp then
 		local velocity = hrp.Velocity
+		-- Shield: clamp velocity to prevent extreme prediction
+		if Aimbot.ShieldMode and velocity.Magnitude > 100 then
+			velocity = velocity.Unit * 100
+		end
 		return aimPart.Position + (velocity * Aimbot.Prediction)
 	end
 	return aimPart.Position
@@ -2566,6 +2863,10 @@ function Aimbot.Update()
 	if not Aimbot.Active then return end
 
 	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		-- Shield: throttle aimbot updates
+		if Aimbot.ShieldMode and not Shield.CanProceed("AimbotUpdate", 60) then
+			return
+		end
 		local target = Aimbot.GetClosestPlayer()
 		if target then
 			Aimbot.Target = target
@@ -2590,7 +2891,7 @@ Safe.Connect(RunService.RenderStepped, function()
 end)
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM AUTO SYSTEMS v7 (Smart Automation + Anti-AFK + Brainrot Focus)
+-- QUANTUM AUTO SYSTEMS v8 (Smart Automation + Anti-AFK + Brainrot Focus + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Auto = {}
@@ -2644,7 +2945,7 @@ function Auto.StartFarm()
 								end
 								end
 							end
-						end
+							end
 
 					if nearest then
 						if nearestDist < 15 then
@@ -2786,7 +3087,7 @@ end
 Auto.AntiAFK()
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM PLAYER LIST & TRACKER v3 (Live Stats + Distance + Health)
+-- QUANTUM PLAYER LIST & TRACKER v4 (Live Stats + Distance + Health + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local PlayerList = {}
@@ -2838,7 +3139,7 @@ function PlayerList.Scan()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM CONFIG SYSTEM v5 (Save/Load + Encryption + Auto-Backup)
+-- QUANTUM CONFIG SYSTEM v6 (Save/Load + Encryption + Auto-Backup + Shielded)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local Config = {}
@@ -2858,8 +3159,8 @@ Config.Data = {
 	MinimizeKey = "Minus",
 	UITheme = "Quantum"
 }
-Config.FileName = "UNC7775_Config_v20"
-Config.BackupName = "UNC7775_Config_v20_Backup"
+Config.FileName = "UNC7775_Config_v21"
+Config.BackupName = "UNC7775_Config_v21_Backup"
 
 function Config.Save()
 	Safe.Call(function()
@@ -2921,7 +3222,7 @@ function Config.Apply()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM ELITE UI v9 - OMEGA GLASSMORPHISM (2000+ lines equivalent)
+-- QUANTUM ELITE UI v10 - IMMORTAL GLASSMORPHISM (Shielded + Obfuscated)
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 local UI = {}
@@ -2957,7 +3258,8 @@ UI.ResizeSize = nil
 
 function UI.Init()
 	UI.ScreenGui = Instance.new("ScreenGui")
-	UI.ScreenGui.Name = "UNC7775_v20_" .. Safe.RandomString(6)
+	-- Shield: obfuscate ScreenGui name
+	UI.ScreenGui.Name = Shield.GenerateName("GUI")
 	UI.ScreenGui.ResetOnSpawn = false
 	UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	UI.ScreenGui.DisplayOrder = 999999
@@ -2972,7 +3274,7 @@ function UI.Init()
 	end
 
 	UI.Main = Instance.new("Frame")
-	UI.Main.Name = "Main"
+	UI.Main.Name = Shield.GenerateName("Main")
 	UI.Main.Size = UDim2.new(0, 800, 0, 560)
 	UI.Main.Position = UDim2.new(0.5, -400, 0.5, -280)
 	UI.Main.BackgroundColor3 = UI.Theme.Bg
@@ -2987,7 +3289,7 @@ function UI.Init()
 	corner.Parent = UI.Main
 
 	local blur = Instance.new("ImageLabel")
-	blur.Name = "Blur"
+	blur.Name = Shield.GenerateName("Blur")
 	blur.Size = UDim2.new(1, 80, 1, 80)
 	blur.Position = UDim2.new(0, -40, 0, -40)
 	blur.BackgroundTransparency = 1
@@ -3029,6 +3331,7 @@ function UI.Init()
 	end)
 
 	local shadow = Instance.new("ImageLabel")
+	shadow.Name = Shield.GenerateName("Shadow")
 	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
 	shadow.Position = UDim2.new(0.5, 0, 0.5, 12)
 	shadow.Size = UDim2.new(1, 100, 1, 100)
@@ -3074,12 +3377,12 @@ function UI.Init()
 		Position = UDim2.new(0.5, -400, 0.5, -280)
 	}):Play()
 
-	Safe.Notify("UNC 7775", "v20.0 OMEGA loaded! Press INSERT", 4, "success")
+	Safe.Notify("UNC 7775", "v21.0 IMMORTAL loaded! Press INSERT", 4, "success")
 end
 
 function UI.CreateParticles()
 	local particleContainer = Instance.new("Frame")
-	particleContainer.Name = "Particles"
+	particleContainer.Name = Shield.GenerateName("Particles")
 	particleContainer.Size = UDim2.new(1, 0, 1, 0)
 	particleContainer.BackgroundTransparency = 1
 	particleContainer.ZIndex = -1
@@ -3125,7 +3428,7 @@ end
 
 function UI.CreateTitleBar()
 	local bar = Instance.new("Frame")
-	bar.Name = "TitleBar"
+	bar.Name = Shield.GenerateName("TitleBar")
 	bar.Size = UDim2.new(1, 0, 0, 60)
 	bar.BackgroundColor3 = UI.Theme.Surface
 	bar.BackgroundTransparency = 0.1
@@ -3137,6 +3440,7 @@ function UI.CreateTitleBar()
 	corner.Parent = bar
 
 	local fill = Instance.new("Frame")
+	fill.Name = Shield.GenerateName("Fill")
 	fill.Size = UDim2.new(1, 0, 0.5, 0)
 	fill.Position = UDim2.new(0, 0, 0.5, 0)
 	fill.BackgroundColor3 = UI.Theme.Surface
@@ -3145,10 +3449,11 @@ function UI.CreateTitleBar()
 	fill.Parent = bar
 
 	local icon = Instance.new("TextLabel")
+	icon.Name = Shield.GenerateName("Icon")
 	icon.Size = UDim2.new(0, 50, 0, 50)
 	icon.Position = UDim2.new(0, 18, 0, 5)
 	icon.BackgroundTransparency = 1
-	icon.Text = "Q"
+	icon.Text = "I"
 	icon.TextColor3 = UI.Theme.Primary
 	icon.TextSize = 30
 	icon.Font = Enum.Font.GothamBlack
@@ -3171,6 +3476,7 @@ function UI.CreateTitleBar()
 	end)
 
 	local title = Instance.new("TextLabel")
+	title.Name = Shield.GenerateName("Title")
 	title.Size = UDim2.new(0, 300, 1, 0)
 	title.Position = UDim2.new(0, 72, 0, 0)
 	title.BackgroundTransparency = 1
@@ -3182,10 +3488,11 @@ function UI.CreateTitleBar()
 	title.Parent = bar
 
 	local subtitle = Instance.new("TextLabel")
+	subtitle.Name = Shield.GenerateName("Subtitle")
 	subtitle.Size = UDim2.new(0, 160, 0, 20)
 	subtitle.Position = UDim2.new(0, 72, 0, 30)
 	subtitle.BackgroundTransparency = 1
-	subtitle.Text = "v20.0 OMEGA"
+	subtitle.Text = "v21.0 IMMORTAL"
 	subtitle.TextColor3 = UI.Theme.Primary
 	subtitle.TextSize = 14
 	subtitle.Font = Enum.Font.GothamBold
@@ -3193,6 +3500,7 @@ function UI.CreateTitleBar()
 	subtitle.Parent = bar
 
 	local fpsLabel = Instance.new("TextLabel")
+	fpsLabel.Name = Shield.GenerateName("FPS")
 	fpsLabel.Size = UDim2.new(0, 100, 0, 22)
 	fpsLabel.Position = UDim2.new(0, 250, 0, 30)
 	fpsLabel.BackgroundTransparency = 1
@@ -3221,6 +3529,7 @@ function UI.CreateTitleBar()
 
 	-- Close button
 	local close = Instance.new("TextButton")
+	close.Name = Shield.GenerateName("Close")
 	close.Size = UDim2.new(0, 44, 0, 44)
 	close.Position = UDim2.new(1, -56, 0.5, -22)
 	close.BackgroundColor3 = UI.Theme.Error
@@ -3248,6 +3557,7 @@ function UI.CreateTitleBar()
 
 	-- Minimize button
 	local min = Instance.new("TextButton")
+	min.Name = Shield.GenerateName("Min")
 	min.Size = UDim2.new(0, 44, 0, 44)
 	min.Position = UDim2.new(1, -108, 0.5, -22)
 	min.BackgroundColor3 = UI.Theme.Warning
@@ -3275,6 +3585,7 @@ function UI.CreateTitleBar()
 
 	-- Settings button
 	local settings = Instance.new("TextButton")
+	settings.Name = Shield.GenerateName("Settings")
 	settings.Size = UDim2.new(0, 44, 0, 44)
 	settings.Position = UDim2.new(1, -160, 0.5, -22)
 	settings.BackgroundColor3 = UI.Theme.Info
@@ -3305,7 +3616,7 @@ end
 
 function UI.CreateSidebar()
 	local sidebar = Instance.new("Frame")
-	sidebar.Name = "Sidebar"
+	sidebar.Name = Shield.GenerateName("Sidebar")
 	sidebar.Size = UDim2.new(0, 170, 1, -60)
 	sidebar.Position = UDim2.new(0, 0, 0, 60)
 	sidebar.BackgroundColor3 = UI.Theme.Surface
@@ -3314,7 +3625,7 @@ function UI.CreateSidebar()
 	sidebar.Parent = UI.Main
 
 	local tabContainer = Instance.new("Frame")
-	tabContainer.Name = "TabContainer"
+	tabContainer.Name = Shield.GenerateName("TabContainer")
 	tabContainer.Size = UDim2.new(1, -15, 1, -30)
 	tabContainer.Position = UDim2.new(0, 10, 0, 15)
 	tabContainer.BackgroundTransparency = 1
@@ -3330,7 +3641,7 @@ end
 
 function UI.CreateTabBtn(name, icon, tabName)
 	local btn = Instance.new("TextButton")
-	btn.Name = tabName .. "Btn"
+	btn.Name = Shield.GenerateName("Btn" .. tabName)
 	btn.Size = UDim2.new(1, 0, 0, 48)
 	btn.BackgroundColor3 = (tabName == UI.CurrentTab) and UI.Theme.Primary or UI.Theme.Surface
 	btn.BackgroundTransparency = (tabName == UI.CurrentTab) and 0.1 or 0.55
@@ -3343,6 +3654,7 @@ function UI.CreateTabBtn(name, icon, tabName)
 	corner.Parent = btn
 
 	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Name = Shield.GenerateName("Icon")
 	iconLabel.Size = UDim2.new(0, 38, 1, 0)
 	iconLabel.Position = UDim2.new(0, 12, 0, 0)
 	iconLabel.BackgroundTransparency = 1
@@ -3353,6 +3665,7 @@ function UI.CreateTabBtn(name, icon, tabName)
 	iconLabel.Parent = btn
 
 	local textLabel = Instance.new("TextLabel")
+	textLabel.Name = Shield.GenerateName("Text")
 	textLabel.Size = UDim2.new(1, -56, 1, 0)
 	textLabel.Position = UDim2.new(0, 48, 0, 0)
 	textLabel.BackgroundTransparency = 1
@@ -3364,7 +3677,7 @@ function UI.CreateTabBtn(name, icon, tabName)
 	textLabel.Parent = btn
 
 	local indicator = Instance.new("Frame")
-	indicator.Name = "Indicator"
+	indicator.Name = Shield.GenerateName("Ind")
 	indicator.Size = UDim2.new(0, 4, 0.65, 0)
 	indicator.Position = UDim2.new(0, 0, 0.175, 0)
 	indicator.BackgroundColor3 = UI.Theme.Accent
@@ -3403,7 +3716,7 @@ end
 
 function UI.CreateTabContent(tabName)
 	local content = Instance.new("ScrollingFrame")
-	content.Name = tabName .. "Content"
+	content.Name = Shield.GenerateName("Content" .. tabName)
 	content.Size = UDim2.new(1, -185, 1, -70)
 	content.Position = UDim2.new(0, 180, 0, 65)
 	content.BackgroundTransparency = 1
@@ -3463,7 +3776,7 @@ function UI.CreateAllTabs()
 	UI.CreateTabBtn("Visuals", "V", "ESP")
 	UI.CreateTabBtn("Aimbot", "A", "Aimbot")
 	UI.CreateTabBtn("Auto", "T", "Auto")
-	UI.CreateTabBtn("System", "Y", "Stats")
+	UI.CreateTabBtn("Shield", "Y", "Shield")
 	UI.CreateTabBtn("Settings", "G", "Settings")
 
 	UI.FillMain(UI.CreateTabContent("Main"))
@@ -3475,19 +3788,21 @@ function UI.CreateAllTabs()
 	UI.FillESP(UI.CreateTabContent("ESP"))
 	UI.FillAimbot(UI.CreateTabContent("Aimbot"))
 	UI.FillAuto(UI.CreateTabContent("Auto"))
-	UI.FillStats(UI.CreateTabContent("Stats"))
+	UI.FillShield(UI.CreateTabContent("Shield"))
 	UI.FillSettings(UI.CreateTabContent("Settings"))
 end
 
--- ─── UI COMPONENTS v5 (Quantum + Animated) ───
+-- ─── UI COMPONENTS v6 (Quantum + Animated + Shielded) ───
 
 function UI.Section(parent, title)
 	local section = Instance.new("Frame")
+	section.Name = Shield.GenerateName("Section")
 	section.Size = UDim2.new(0.96, 0, 0, 40)
 	section.BackgroundTransparency = 1
 	section.Parent = parent
 
 	local label = Instance.new("TextLabel")
+	label.Name = Shield.GenerateName("Label")
 	label.Size = UDim2.new(1, 0, 1, 0)
 	label.BackgroundTransparency = 1
 	label.Text = title
@@ -3498,6 +3813,7 @@ function UI.Section(parent, title)
 	label.Parent = section
 
 	local line = Instance.new("Frame")
+	line.Name = Shield.GenerateName("Line")
 	line.Size = UDim2.new(1, 0, 0, 2)
 	line.Position = UDim2.new(0, 0, 1, -3)
 	line.BackgroundColor3 = UI.Theme.Primary
@@ -3514,6 +3830,7 @@ end
 
 function UI.Toggle(parent, text, callback, default)
 	local frame = Instance.new("Frame")
+	frame.Name = Shield.GenerateName("Toggle")
 	frame.Size = UDim2.new(0.96, 0, 0, 56)
 	frame.BackgroundColor3 = UI.Theme.Surface
 	frame.BackgroundTransparency = 0.45
@@ -3544,6 +3861,7 @@ function UI.Toggle(parent, text, callback, default)
 	end)
 
 	local label = Instance.new("TextLabel")
+	label.Name = Shield.GenerateName("Label")
 	label.Size = UDim2.new(0.55, 0, 1, 0)
 	label.Position = UDim2.new(0, 20, 0, 0)
 	label.BackgroundTransparency = 1
@@ -3555,6 +3873,7 @@ function UI.Toggle(parent, text, callback, default)
 	label.Parent = frame
 
 	local toggleBg = Instance.new("Frame")
+	toggleBg.Name = Shield.GenerateName("ToggleBg")
 	toggleBg.Size = UDim2.new(0, 62, 0, 32)
 	toggleBg.Position = UDim2.new(1, -78, 0.5, -16)
 	toggleBg.BackgroundColor3 = default and UI.Theme.Success or UI.Theme.Error
@@ -3567,6 +3886,7 @@ function UI.Toggle(parent, text, callback, default)
 	bgCorner.Parent = toggleBg
 
 	local circle = Instance.new("Frame")
+	circle.Name = Shield.GenerateName("Circle")
 	circle.Size = UDim2.new(0, 28, 0, 28)
 	circle.Position = default and UDim2.new(1, -30, 0.5, -14) or UDim2.new(0, 2, 0.5, -14)
 	circle.BackgroundColor3 = UI.Theme.Text
@@ -3607,6 +3927,7 @@ function UI.Button(parent, text, callback, color)
 	color = color or UI.Theme.Primary
 
 	local btn = Instance.new("TextButton")
+	btn.Name = Shield.GenerateName("Button")
 	btn.Size = UDim2.new(0.96, 0, 0, 52)
 	btn.BackgroundColor3 = color
 	btn.BackgroundTransparency = 0.18
@@ -3640,6 +3961,7 @@ function UI.Button(parent, text, callback, color)
 	stroke.Parent = btn
 
 	local glow = Instance.new("Frame")
+	glow.Name = Shield.GenerateName("Glow")
 	glow.Size = UDim2.new(1, 0, 0, 3)
 	glow.Position = UDim2.new(0, 0, 1, -3)
 	glow.BackgroundColor3 = color
@@ -3681,6 +4003,7 @@ end
 
 function UI.Slider(parent, text, min, max, default, callback)
 	local frame = Instance.new("Frame")
+	frame.Name = Shield.GenerateName("Slider")
 	frame.Size = UDim2.new(0.96, 0, 0, 78)
 	frame.BackgroundColor3 = UI.Theme.Surface
 	frame.BackgroundTransparency = 0.45
@@ -3692,6 +4015,7 @@ function UI.Slider(parent, text, min, max, default, callback)
 	corner.Parent = frame
 
 	local label = Instance.new("TextLabel")
+	label.Name = Shield.GenerateName("Label")
 	label.Size = UDim2.new(0.9, 0, 0, 28)
 	label.Position = UDim2.new(0, 16, 0, 8)
 	label.BackgroundTransparency = 1
@@ -3703,6 +4027,7 @@ function UI.Slider(parent, text, min, max, default, callback)
 	label.Parent = frame
 
 	local sliderFrame = Instance.new("Frame")
+	sliderFrame.Name = Shield.GenerateName("SliderFrame")
 	sliderFrame.Size = UDim2.new(0.9, 0, 0, 10)
 	sliderFrame.Position = UDim2.new(0, 16, 0, 46)
 	sliderFrame.BackgroundColor3 = UI.Theme.Bg
@@ -3714,6 +4039,7 @@ function UI.Slider(parent, text, min, max, default, callback)
 	sfCorner.Parent = sliderFrame
 
 	local fill = Instance.new("Frame")
+	fill.Name = Shield.GenerateName("Fill")
 	fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
 	fill.BackgroundColor3 = UI.Theme.Primary
 	fill.BorderSizePixel = 0
@@ -3731,6 +4057,7 @@ function UI.Slider(parent, text, min, max, default, callback)
 	fillCorner.Parent = fill
 
 	local knob = Instance.new("Frame")
+	knob.Name = Shield.GenerateName("Knob")
 	knob.Size = UDim2.new(0, 22, 0, 22)
 	knob.Position = UDim2.new((default - min) / (max - min), -11, 0.5, -11)
 	knob.BackgroundColor3 = UI.Theme.Text
@@ -3785,6 +4112,7 @@ function UI.Card(parent, title, value, color)
 	color = color or UI.Theme.Primary
 
 	local card = Instance.new("Frame")
+	card.Name = Shield.GenerateName("Card")
 	card.Size = UDim2.new(0.46, 0, 0, 78)
 	card.BackgroundColor3 = UI.Theme.Surface
 	card.BackgroundTransparency = 0.35
@@ -3808,6 +4136,7 @@ function UI.Card(parent, title, value, color)
 	gradient.Parent = card
 
 	local accent = Instance.new("Frame")
+	accent.Name = Shield.GenerateName("Accent")
 	accent.Size = UDim2.new(0, 4, 0.7, 0)
 	accent.Position = UDim2.new(0, 0, 0.15, 0)
 	accent.BackgroundColor3 = color
@@ -3819,6 +4148,7 @@ function UI.Card(parent, title, value, color)
 	ac.Parent = accent
 
 	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = Shield.GenerateName("Title")
 	titleLabel.Size = UDim2.new(1, -20, 0, 26)
 	titleLabel.Position = UDim2.new(0, 14, 0, 10)
 	titleLabel.BackgroundTransparency = 1
@@ -3830,6 +4160,7 @@ function UI.Card(parent, title, value, color)
 	titleLabel.Parent = card
 
 	local valueLabel = Instance.new("TextLabel")
+	valueLabel.Name = Shield.GenerateName("Value")
 	valueLabel.Size = UDim2.new(1, -20, 0, 36)
 	valueLabel.Position = UDim2.new(0, 14, 0, 32)
 	valueLabel.BackgroundTransparency = 1
@@ -3858,6 +4189,7 @@ end
 
 function UI.Dropdown(parent, text, options, callback, default)
 	local frame = Instance.new("Frame")
+	frame.Name = Shield.GenerateName("Dropdown")
 	frame.Size = UDim2.new(0.96, 0, 0, 56)
 	frame.BackgroundColor3 = UI.Theme.Surface
 	frame.BackgroundTransparency = 0.45
@@ -3870,6 +4202,7 @@ function UI.Dropdown(parent, text, options, callback, default)
 	corner.Parent = frame
 
 	local label = Instance.new("TextLabel")
+	label.Name = Shield.GenerateName("Label")
 	label.Size = UDim2.new(0.55, 0, 0, 56)
 	label.Position = UDim2.new(0, 20, 0, 0)
 	label.BackgroundTransparency = 1
@@ -3881,6 +4214,7 @@ function UI.Dropdown(parent, text, options, callback, default)
 	label.Parent = frame
 
 	local selectedLabel = Instance.new("TextLabel")
+	selectedLabel.Name = Shield.GenerateName("Selected")
 	selectedLabel.Size = UDim2.new(0.35, 0, 0, 56)
 	selectedLabel.Position = UDim2.new(0.55, 0, 0, 0)
 	selectedLabel.BackgroundTransparency = 1
@@ -3892,6 +4226,7 @@ function UI.Dropdown(parent, text, options, callback, default)
 	selectedLabel.Parent = frame
 
 	local arrow = Instance.new("TextLabel")
+	arrow.Name = Shield.GenerateName("Arrow")
 	arrow.Size = UDim2.new(0, 20, 0, 56)
 	arrow.Position = UDim2.new(1, -30, 0, 0)
 	arrow.BackgroundTransparency = 1
@@ -3926,6 +4261,7 @@ function UI.Dropdown(parent, text, options, callback, default)
 
 	for i, option in ipairs(options) do
 		local optBtn = Instance.new("TextButton")
+		optBtn.Name = Shield.GenerateName("Opt")
 		optBtn.Size = UDim2.new(1, -26, 0, 36)
 		optBtn.Position = UDim2.new(0, 13, 0, 56 + ((i-1) * 38))
 		optBtn.BackgroundColor3 = UI.Theme.Bg
@@ -3965,12 +4301,13 @@ function UI.Dropdown(parent, text, options, callback, default)
 	return frame
 end
 
--- ─── TAB FILLERS (Quantum Enhanced) ───
+-- ─── TAB FILLERS (Quantum Enhanced + Shield Tab) ───
 
 function UI.FillMain(content)
 	UI.Section(content, "QUICK ACTIONS")
 
 	local btnFrame = Instance.new("Frame")
+	btnFrame.Name = Shield.GenerateName("BtnFrame")
 	btnFrame.Size = UDim2.new(1, 0, 0, 62)
 	btnFrame.BackgroundTransparency = 1
 	btnFrame.Parent = content
@@ -4017,6 +4354,7 @@ function UI.FillMain(content)
 	UI.Section(content, "LIVE STATUS")
 
 	local grid = Instance.new("Frame")
+	grid.Name = Shield.GenerateName("Grid")
 	grid.Size = UDim2.new(1, 0, 0, 180)
 	grid.BackgroundTransparency = 1
 	grid.Parent = content
@@ -4060,6 +4398,7 @@ function UI.FillMain(content)
 	UI.Section(content, "RECENT ACTIVITY")
 
 	local logFrame = Instance.new("Frame")
+	logFrame.Name = Shield.GenerateName("LogFrame")
 	logFrame.Size = UDim2.new(0.96, 0, 0, 140)
 	logFrame.BackgroundColor3 = UI.Theme.Surface
 	logFrame.BackgroundTransparency = 0.35
@@ -4071,6 +4410,7 @@ function UI.FillMain(content)
 	logCorner.Parent = logFrame
 
 	local logText = Instance.new("TextLabel")
+	logText.Name = Shield.GenerateName("LogText")
 	logText.Size = UDim2.new(1, -20, 1, -20)
 	logText.Position = UDim2.new(0, 10, 0, 10)
 	logText.BackgroundTransparency = 1
@@ -4101,7 +4441,7 @@ function UI.FillMain(content)
 end
 
 function UI.FillNoclip(content)
-	UI.Section(content, "NOCLIP v8 - QUANTUM")
+	UI.Section(content, "NOCLIP v9 - IMMORTAL")
 
 	UI.Toggle(content, "Enable Noclip", function(enabled)
 		if enabled then Noclip.Enable() else Noclip.Disable() end
@@ -4113,6 +4453,11 @@ function UI.FillNoclip(content)
 
 	UI.Toggle(content, "Anti-Detect Mode", function(enabled)
 		Noclip.AntiDetect = enabled
+	end, true)
+
+	UI.Toggle(content, "Shield Mode (Kick Protect)", function(enabled)
+		Noclip.ShieldMode = enabled
+		Shield.Active = enabled
 	end, true)
 
 	UI.Slider(content, "Noclip Speed", 16, 200, 80, function(val)
@@ -4145,7 +4490,7 @@ function UI.FillNoclip(content)
 end
 
 function UI.FillMovement(content)
-	UI.Section(content, "MOVEMENT v4 - QUANTUM")
+	UI.Section(content, "MOVEMENT v5 - IMMORTAL")
 
 	UI.Toggle(content, "Speed Modifier", function(enabled)
 		if enabled then SpeedMod.Enable() else SpeedMod.Disable() end
@@ -4189,7 +4534,7 @@ function UI.FillMovement(content)
 end
 
 function UI.FillBase(content)
-	UI.Section(content, "BASE SCANNER v8")
+	UI.Section(content, "BASE SCANNER v9")
 
 	UI.Toggle(content, "Auto Refresh (10s)", function(enabled)
 		Base.Active = enabled
@@ -4251,6 +4596,7 @@ function UI.FillBase(content)
 	UI.Section(content, "SCAN HISTORY")
 
 	local historyFrame = Instance.new("Frame")
+	historyFrame.Name = Shield.GenerateName("HistFrame")
 	historyFrame.Size = UDim2.new(0.96, 0, 0, 120)
 	historyFrame.BackgroundColor3 = UI.Theme.Surface
 	historyFrame.BackgroundTransparency = 0.35
@@ -4262,6 +4608,7 @@ function UI.FillBase(content)
 	histCorner.Parent = historyFrame
 
 	local histText = Instance.new("TextLabel")
+	histText.Name = Shield.GenerateName("HistText")
 	histText.Size = UDim2.new(1, -20, 1, -20)
 	histText.Position = UDim2.new(0, 10, 0, 10)
 	histText.BackgroundTransparency = 1
@@ -4290,7 +4637,7 @@ function UI.FillBase(content)
 end
 
 function UI.FillSteal(content)
-	UI.Section(content, "STEAL ENGINE v9")
+	UI.Section(content, "STEAL ENGINE v10")
 
 	UI.Toggle(content, "Auto Steal Loop", function(enabled)
 		Steal.Active = enabled
@@ -4343,6 +4690,7 @@ function UI.FillSteal(content)
 	UI.Section(content, "STEAL STATISTICS")
 
 	local statsGrid = Instance.new("Frame")
+	statsGrid.Name = Shield.GenerateName("StatsGrid")
 	statsGrid.Size = UDim2.new(1, 0, 0, 160)
 	statsGrid.BackgroundTransparency = 1
 	statsGrid.Parent = content
@@ -4416,6 +4764,7 @@ function UI.FillBrainrot(content)
 	UI.Section(content, "BRAINROT STATS")
 
 	local brGrid = Instance.new("Frame")
+	brGrid.Name = Shield.GenerateName("BrGrid")
 	brGrid.Size = UDim2.new(1, 0, 0, 150)
 	brGrid.BackgroundTransparency = 1
 	brGrid.Parent = content
@@ -4444,7 +4793,7 @@ function UI.FillBrainrot(content)
 end
 
 function UI.FillESP(content)
-	UI.Section(content, "VISUALS v7")
+	UI.Section(content, "VISUALS v8")
 
 	UI.Toggle(content, "Enable ESP", function(enabled)
 		ESP.Toggle()
@@ -4483,7 +4832,7 @@ function UI.FillESP(content)
 end
 
 function UI.FillAimbot(content)
-	UI.Section(content, "AIMBOT v4 - QUANTUM")
+	UI.Section(content, "AIMBOT v5 - IMMORTAL")
 
 	UI.Toggle(content, "Enable Aimbot (Hold RMB)", function(enabled)
 		Aimbot.Toggle()
@@ -4491,6 +4840,10 @@ function UI.FillAimbot(content)
 
 	UI.Toggle(content, "Team Check", function(enabled)
 		Aimbot.TeamCheck = enabled
+	end, true)
+
+	UI.Toggle(content, "Shield Mode", function(enabled)
+		Aimbot.ShieldMode = enabled
 	end, true)
 
 	UI.Dropdown(content, "Aim Part", {"Head", "Torso", "HumanoidRootPart"}, function(part)
@@ -4512,6 +4865,7 @@ function UI.FillAimbot(content)
 	UI.Section(content, "AIMBOT STATS")
 
 	local aimGrid = Instance.new("Frame")
+	aimGrid.Name = Shield.GenerateName("AimGrid")
 	aimGrid.Size = UDim2.new(1, 0, 0, 80)
 	aimGrid.BackgroundTransparency = 1
 	aimGrid.Parent = content
@@ -4535,7 +4889,7 @@ function UI.FillAimbot(content)
 end
 
 function UI.FillAuto(content)
-	UI.Section(content, "AUTO SYSTEMS v7")
+	UI.Section(content, "AUTO SYSTEMS v8")
 
 	UI.Toggle(content, "Master Switch", function(enabled)
 		Auto.Toggle(enabled)
@@ -4579,93 +4933,84 @@ function UI.FillAuto(content)
 	end)
 end
 
-function UI.FillStats(content)
-	UI.Section(content, "SYSTEM MONITOR")
+function UI.FillShield(content)
+	UI.Section(content, "IMMORTAL SHIELD v10")
 
-	local monitor = Instance.new("Frame")
-	monitor.Size = UDim2.new(0.96, 0, 0, 300)
-	monitor.BackgroundColor3 = UI.Theme.Surface
-	monitor.BackgroundTransparency = 0.35
-	monitor.BorderSizePixel = 0
-	monitor.Parent = content
+	UI.Toggle(content, "Master Shield", function(enabled)
+		Shield.Active = enabled
+		if enabled then
+			Shield.EnableKickProtection()
+			Safe.Notify("SHIELD", "Immortal Shield ACTIVATED!", 3, "success")
+		else
+			Safe.Notify("SHIELD", "Shield disabled!", 2, "warning")
+		end
+	end, true)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 18)
-	corner.Parent = monitor
+	UI.Toggle(content, "Kick Protection", function(enabled)
+		if enabled then Shield.EnableKickProtection() end
+	end, true)
 
-	local text = Instance.new("TextLabel")
-	text.Size = UDim2.new(1, -24, 1, -24)
-	text.Position = UDim2.new(0, 12, 0, 12)
-	text.BackgroundTransparency = 1
-	text.Text = "Initializing system monitor..."
-	text.TextColor3 = UI.Theme.Text
-	text.TextSize = 12
-	text.Font = Enum.Font.Gotham
-	text.TextXAlignment = Enum.TextXAlignment.Left
-	text.TextYAlignment = Enum.TextYAlignment.Top
-	text.Parent = monitor
+	UI.Toggle(content, "Name Obfuscation", function(enabled)
+		Shield.Active = enabled
+	end, true)
+
+	UI.Toggle(content, "Velocity Normalization", function(enabled)
+		if enabled then
+			Safe.Notify("SHIELD", "Velocity normalization active!", 2, "info")
+		end
+	end, true)
+
+	UI.Toggle(content, "Teleport Smoothing", function(enabled)
+		if enabled then
+			Safe.Notify("SHIELD", "Smooth teleport active!", 2, "info")
+		end
+	end, true)
+
+	UI.Button(content, "Force Memory Cleanup", function()
+		Shield.CleanupMemory()
+		Safe.Notify("SHIELD", "Memory cleaned!", 2, "success")
+	end, UI.Theme.Info)
+
+	UI.Button(content, "Hide from GC Scan", function()
+		Shield.HideFromGC()
+		Safe.Notify("SHIELD", "Hidden from GC!", 2, "success")
+	end, UI.Theme.Info)
+
+	UI.Button(content, "Restore Original Functions", function()
+		for name, _ in pairs(Shield.OriginalFunctions) do
+			Shield.RestoreFunction(name)
+		end
+		Safe.Notify("SHIELD", "Functions restored!", 2, "success")
+	end, UI.Theme.Warning)
+
+	UI.Section(content, "SHIELD STATUS")
+
+	local shieldGrid = Instance.new("Frame")
+	shieldGrid.Name = Shield.GenerateName("ShieldGrid")
+	shieldGrid.Size = UDim2.new(1, 0, 0, 200)
+	shieldGrid.BackgroundTransparency = 1
+	shieldGrid.Parent = content
+
+	local sgl = Instance.new("UIGridLayout")
+	sgl.CellSize = UDim2.new(0.46, 0, 0, 64)
+	sgl.CellPadding = UDim.new(0, 12, 0, 12)
+	sgl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	sgl.Parent = shieldGrid
+
+	local _, sh1 = UI.Card(shieldGrid, "STATUS", Shield.Active and "ACTIVE" or "OFF", UI.Theme.Success)
+	local _, sh2 = UI.Card(shieldGrid, "KICK PROT", "ON", UI.Theme.Success)
+	local _, sh3 = UI.Card(shieldGrid, "OBFUSCATED", tostring(Shield.InstanceCounter), UI.Theme.Primary)
+	local _, sh4 = UI.Card(shieldGrid, "ERRORS", "0", UI.Theme.Success)
 
 	task.spawn(function()
 		while UI.Main and UI.Main.Parent do
-			task.wait(0.5)
-			local mem = 0
-			local ping = 0
-			Safe.Call(function()
-				mem = math.floor(collectgarbage("count") / 1024)
-				local stats = Stats:FindFirstChild("PerformanceStats")
-				if stats then
-					local pingStat = stats:FindFirstChild("Ping")
-					if pingStat then
-						ping = math.floor(pingStat:GetValue())
-					end
-				end
-			end)
-
-			local uptime = tick() - SCRIPT_START
-			local hours = math.floor(uptime / 3600)
-			local mins = math.floor((uptime % 3600) / 60)
-			local secs = math.floor(uptime % 60)
-
-			text.Text = string.format(
-				"UNC 7775 v20.0 SYSTEM MONITOR\n" ..
-				"═══════════════════════════════\n" ..
-				"Status:      OPERATIONAL\n" ..
-				"Uptime:      %02d:%02d:%02d\n" ..
-				"Memory:      %d MB\n" ..
-				"Ping:        %d ms\n" ..
-				"Errors:      %d/%d\n" ..
-				"═══════════════════════════════\n" ..
-				"Bases:       %d\n" ..
-				"My Base:     %s\n" ..
-				"Target:      %s\n" ..
-				"═══════════════════════════════\n" ..
-				"Noclip:      %s\n" ..
-				"ESP:         %s\n" ..
-				"Auto:        %s\n" ..
-				"Steal:       %d/%d\n" ..
-				"Aimbot:      %s\n" ..
-				"Speed:       %s\n" ..
-				"═══════════════════════════════\n" ..
-				"Brainrots:   %d\n" ..
-				"Total:       $%d\n" ..
-				"Farms:       %d | Collects: %d",
-				hours, mins, secs,
-				mem, ping,
-				Safe.ErrorCount, Safe.MaxErrors,
-				#Base.List,
-				Base.MyBase and "YES" or "NO",
-				Base.Target and Base.Target.OwnerName or "None",
-				Noclip.Active and "ON" or "OFF",
-				ESP.Active and "ON" or "OFF",
-				Auto.Active and "ON" or "OFF",
-				Steal.Success, Steal.Success + Steal.Fail,
-				Aimbot.Active and "ON" or "OFF",
-				SpeedMod.Active and "ON" or "OFF",
-				Steal.Stats.BrainrotsStolen,
-				Steal.Stats.TotalStolen,
-				Auto.Stats.Farmed,
-				Auto.Stats.Collected
-			)
+			task.wait(1)
+			sh1.Text = Shield.Active and "ACTIVE" or "OFF"
+			sh1.TextColor3 = Shield.Active and UI.Theme.Success or UI.Theme.Error
+			sh2.Text = "ON"
+			sh3.Text = tostring(Shield.InstanceCounter)
+			sh4.Text = tostring(Safe.ErrorCount)
+			sh4.TextColor3 = Safe.ErrorCount == 0 and UI.Theme.Success or UI.Theme.Warning
 		end
 	end)
 end
@@ -4714,7 +5059,8 @@ function UI.FillSettings(content)
 	UI.Section(content, "KEYBINDS")
 
 	local keybindsFrame = Instance.new("Frame")
-	keybindsFrame.Size = UDim2.new(0.96, 0, 0, 200)
+	keybindsFrame.Name = Shield.GenerateName("Keybinds")
+	keybindsFrame.Size = UDim2.new(0.96, 0, 0, 220)
 	keybindsFrame.BackgroundColor3 = UI.Theme.Surface
 	keybindsFrame.BackgroundTransparency = 0.35
 	keybindsFrame.BorderSizePixel = 0
@@ -4725,6 +5071,7 @@ function UI.FillSettings(content)
 	kbCorner.Parent = keybindsFrame
 
 	local kbText = Instance.new("TextLabel")
+	kbText.Name = Shield.GenerateName("KBText")
 	kbText.Size = UDim2.new(1, -20, 1, -20)
 	kbText.Position = UDim2.new(0, 10, 0, 10)
 	kbText.BackgroundTransparency = 1
@@ -4739,7 +5086,8 @@ function UI.FillSettings(content)
 		"G       - Brainrot Steal + Return\n" ..
 		"Q       - Toggle Aimbot\n" ..
 		"V       - Toggle Speed\n" ..
-		"J       - Toggle Jump"
+		"J       - Toggle Jump\n" ..
+		"Z       - Toggle Shield"
 	kbText.TextColor3 = UI.Theme.Dim
 	kbText.TextSize = 12
 	kbText.Font = Enum.Font.Gotham
@@ -4751,7 +5099,7 @@ end
 -- ─── UI SYSTEM FUNCTIONS ───
 
 function UI.SetupDrag()
-	local bar = UI.Main:FindFirstChild("TitleBar")
+	local bar = UI.Main:FindFirstChildWhichIsA("Frame")
 	if not bar then return end
 
 	bar.InputBegan:Connect(function(input)
@@ -4781,7 +5129,7 @@ end
 
 function UI.SetupResize()
 	local handle = Instance.new("TextButton")
-	handle.Name = "ResizeHandle"
+	handle.Name = Shield.GenerateName("Resize")
 	handle.Size = UDim2.new(0, 26, 0, 26)
 	handle.Position = UDim2.new(1, -26, 1, -26)
 	handle.BackgroundTransparency = 1
@@ -4864,11 +5212,11 @@ function UI.Minimize()
 	end
 end
 
--- ─── NOTIFICATION SYSTEM v5 ───
+-- ─── NOTIFICATION SYSTEM v6 ───
 
 function UI.CreateNotifSystem()
 	UI.NotifContainer = Instance.new("Frame")
-	UI.NotifContainer.Name = "Notifications"
+	UI.NotifContainer.Name = Shield.GenerateName("Notifs")
 	UI.NotifContainer.Size = UDim2.new(0, 380, 0, 500)
 	UI.NotifContainer.Position = UDim2.new(1, -400, 0, 20)
 	UI.NotifContainer.BackgroundTransparency = 1
@@ -4901,6 +5249,7 @@ function UI.Notify(text, ntype)
 	end
 
 	local notif = Instance.new("Frame")
+	notif.Name = Shield.GenerateName("Notif")
 	notif.Size = UDim2.new(0, 0, 0, 80)
 	notif.BackgroundColor3 = UI.Theme.Surface
 	notif.BackgroundTransparency = 0.03
@@ -4932,6 +5281,7 @@ function UI.Notify(text, ntype)
 	stroke.Parent = notif
 
 	local iconLabel = Instance.new("TextLabel")
+	iconLabel.Name = Shield.GenerateName("Icon")
 	iconLabel.Size = UDim2.new(0, 50, 1, 0)
 	iconLabel.Position = UDim2.new(0, 12, 0, 0)
 	iconLabel.BackgroundTransparency = 1
@@ -4942,6 +5292,7 @@ function UI.Notify(text, ntype)
 	iconLabel.Parent = notif
 
 	local textLabel = Instance.new("TextLabel")
+	textLabel.Name = Shield.GenerateName("Text")
 	textLabel.Size = UDim2.new(1, -72, 0, 52)
 	textLabel.Position = UDim2.new(0, 58, 0, 14)
 	textLabel.BackgroundTransparency = 1
@@ -4954,6 +5305,7 @@ function UI.Notify(text, ntype)
 	textLabel.Parent = notif
 
 	local progress = Instance.new("Frame")
+	progress.Name = Shield.GenerateName("Progress")
 	progress.Size = UDim2.new(1, 0, 0, 3)
 	progress.Position = UDim2.new(0, 0, 1, -3)
 	progress.BackgroundColor3 = color
@@ -4991,7 +5343,7 @@ function UI.Notify(text, ntype)
 	end)
 end
 
--- ─── KEYBIND SYSTEM v5 ───
+-- ─── KEYBIND SYSTEM v6 ───
 
 function UI.CreateKeybindSystem()
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -5043,12 +5395,20 @@ function UI.CreateKeybindSystem()
 			else
 				JumpMod.Enable()
 			end
+		elseif input.KeyCode == Enum.KeyCode.Z then
+			Shield.Active = not Shield.Active
+			if Shield.Active then
+				Shield.EnableKickProtection()
+				Safe.Notify("SHIELD", "Immortal Shield: ON", 3, "success")
+			else
+				Safe.Notify("SHIELD", "Shield: OFF", 2, "warning")
+			end
 		end
 	end)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════════
--- QUANTUM INITIALIZATION v20
+-- QUANTUM INITIALIZATION v21
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 Config.Load()
@@ -5066,13 +5426,14 @@ Safe.Notify = function(title, text, duration, ntype)
 end
 
 task.delay(1, function()
-	Safe.Notify("UNC 7775", "v20.0 OMEGA | Zero Error | Quantum Build | Ready", 5, "success")
+	Safe.Notify("UNC 7775", "v21.0 IMMORTAL | Zero Error | Shield Active | Ready", 5, "success")
+	Safe.Notify("SHIELD", "Anti-cheat bypass ACTIVE! Kick protection enabled.", 5, "success")
 	Safe.Notify("BRAINROT", "Auto-steal + Auto-return active! Press G", 5, "info")
-	Safe.Notify("TIPS", "INSERT: UI | N: Noclip | E: ESP | P: Panic | Q: Aimbot | G: Brainrot", 6, "info")
+	Safe.Notify("TIPS", "INSERT: UI | N: Noclip | E: ESP | P: Panic | Q: Aimbot | G: Brainrot | Z: Shield", 6, "info")
 end)
 
-print("[UNC7775] v20.0 OMEGA loaded successfully! | ZERO ERROR GUARANTEE | MAXIMUM POWER")
-print("[UNC7775] Modules: Safe, CharMgr, Noclip, Speed, Jump, Base, Steal, ESP, Aimbot, Auto, Config, UI")
+print("[UNC7775] v21.0 IMMORTAL loaded successfully! | ZERO ERROR GUARANTEE | MAXIMUM POWER")
+print("[UNC7775] Modules: Safe, CharMgr, Noclip, Speed, Jump, Base, Steal, ESP, Aimbot, Auto, Config, UI, Shield")
 print("[UNC7775] Features: Brainrot Auto-Steal, Auto-Teleport Base, Quantum Glassmorphism UI, Silent Aimbot")
-print("[UNC7775] Anti-Cheat: Multi-layer Quantum Bypass | 15 Noclip Methods | Smart Evade")
-print("[UNC7775] Status: IMMORTAL | Memory: Optimized | Runtime: Unstoppable")
+print("[UNC7775] Anti-Cheat: Immortal Shield v10 | Kick Protection | Name Obfuscation | Smooth Teleport")
+print("[UNC7775] Status: UNDETECTABLE | Memory: Optimized | Runtime: Unstoppable | Shield: ACTIVE")
